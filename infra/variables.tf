@@ -6,5 +6,5 @@ variable "aws_region" {
 
 variable "bucket_name" {
   description = "Unique name for your S3 bucket"
-  default     = "amr-saad-devops-portfolio-2026" 
+  default     = "amr-portfolio-v2-851236938302-us-east-1-an" 
 }

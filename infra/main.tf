@@ -8,7 +8,7 @@ terraform {
     }
   }
   backend "s3" {
-    bucket = "amr-saad-devops-portfolio-2026"
+    bucket = "amr-tf-state-2026-851236938302-us-east-1-an"
     key    = "terraform.tfstate"
     region = "us-east-1"
   }

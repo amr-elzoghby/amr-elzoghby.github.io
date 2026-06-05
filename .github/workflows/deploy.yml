@@ -17,12 +17,12 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::644981759771:role/GitHubActionsDeployRole
+          role-to-assume: arn:aws:iam::851236938302:role/GitHubActionsDeployRole
           aws-region: us-east-1
 
       - name: Sync Files to S3
         run: |
-          aws s3 sync . s3://amr-saad-devops-portfolio-2026 \
+          aws s3 sync . s3://amr-portfolio-v2-851236938302-us-east-1-an \
             --delete \
             --exclude "infra/*" \
             --exclude ".git/*" \
@@ -31,5 +31,5 @@ jobs:
       - name: Invalidate CloudFront Cache
         run: |
           aws cloudfront create-invalidation \
-            --distribution-id E3QTIR9CSOWXWM \
+            --distribution-id E16MWEYSZH50U3 \
             --paths "/*"
