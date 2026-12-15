@@ -1,6 +1,7 @@
 import {env} from "cloudflare:workers";
 import {today,totals,original,shift,phase,earned} from "../adhkar.js";
 
+
 type Counts={amRev:number;pmRev:number;morning:number; evening:number; tahlil:number; istighfar:number; completed:number};
 type Row = {id:string; partner:string|null; name:string; day:string; morning:number; evening:number; expires:number|null; since:string|null; paired:string|null};
 type Entry=Counts & {reader:string;date:string};
@@ -40,6 +41,32 @@ async function digest(s:string) {
   const h = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));
   return Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');
 }
+// A non-credential marker lets a goal editor detect a changed pairing.
+const goalScope=(id:string,partner:string)=>partner?digest('goal/'+id+'/'+partner):null;
+const linkedReader=`SELECT b.id FROM readers a JOIN readers b ON b.id=a.partner AND b.partner=a.id WHERE a.id=?1`;
+// Check the editor's revision and the reciprocal link in the same statement as
+// both writes. Use each reader's own latest row, even across skipped days.
+const saveGoal=`WITH eligible AS MATERIALIZED (
+    SELECT ?1 AS reader
+    WHERE COALESCE((SELECT rev FROM quran_days WHERE reader=?1 AND date=?2),0)=?3
+      AND COALESCE((${linkedReader}),'')=?6
+  ), targets(reader) AS (
+    SELECT reader FROM eligible UNION ALL SELECT ?6 FROM eligible WHERE ?6<>''
+  ), snapshot AS MATERIALIZED (
+    SELECT t.reader,q.date,q.start,q.pages,q.usual,q.rev FROM targets t
+    LEFT JOIN quran_days q ON q.reader=t.reader AND q.date=(
+      SELECT MAX(d.date) FROM quran_days d WHERE d.reader=t.reader AND d.date<=?2
+    )
+  )
+  INSERT INTO quran_days (reader,date,start,pages,goal,usual,rev)
+    SELECT reader,?2,
+      CASE WHEN date=?2 THEN start ELSE COALESCE(1+(start-1+pages)%604,1) END,
+      CASE WHEN date=?2 THEN pages ELSE 0 END,?4,
+      CASE WHEN ?5=1 THEN ?4 ELSE COALESCE(usual,5) END,
+      CASE WHEN date=?2 THEN rev+1 ELSE 1 END
+    FROM snapshot WHERE true
+    ON CONFLICT(reader,date) DO UPDATE SET goal=excluded.goal,usual=excluded.usual,rev=excluded.rev`;
+
 function headers(req:Request) {
   const origin=req.headers.get("Origin");
   return {
@@ -78,24 +105,29 @@ async function POST(req:Request) {
     if(!modern || day!==date)return fail("date",409);
     const {action,rev,goal,permanent,start}=data;
     if(!Number.isSafeInteger(rev)||rev<0)return fail("invalid");
-    const prev=await db.prepare("SELECT * FROM quran_days WHERE reader=? AND date<=? ORDER BY date DESC LIMIT 1")
-      .bind(id,date).first<QuranRow>();
-    const q=forDate(prev??undefined,date);
-    if(q.rev!==rev)return fail("changed",409);
-    if(action==="goal" && pageNumber(goal) && typeof permanent==="boolean"){
-      q.goal=goal;
-      if(permanent)q.usual=goal;
-    }else if(action==="start" && pageNumber(start) && q.pages===0)q.start=start;
-    else if(action==="add" && q.pages<q.goal && data.page===(q.start-1+q.pages)%604+1)q.pages++;
-    else if(action==="undo" && q.pages>0)q.pages--;
-    else if(action==="reset" && q.pages>0)q.pages=0;
-    else return fail(action==="add"?"changed":"invalid",action==="add"?409:400);
-    // A stale tab must not register the same page twice or replace a newer goal.
-    const result=await db.prepare(`INSERT INTO quran_days (reader,date,start,pages,goal,usual,rev)
-      VALUES (?,?,?,?,?,?,?) ON CONFLICT(reader,date) DO UPDATE SET
-      start=excluded.start,pages=excluded.pages,goal=excluded.goal,usual=excluded.usual,rev=excluded.rev
-      WHERE quran_days.rev=excluded.rev-1`).bind(id,date,q.start,q.pages,q.goal,q.usual,q.rev+1).run();
-    if(result.meta.changes!==1)return fail("changed",409);
+    if(action==="goal"){
+      if(!pageNumber(goal)||typeof permanent!=="boolean")return fail("invalid");
+      const partner=(await db.prepare(linkedReader).bind(id).first<{id:string}>())?.id??'';
+      if('scope' in data && data.scope!==await goalScope(id,partner))return fail("changed",409);
+      const result=await db.prepare(saveGoal).bind(id,date,rev,goal,Number(permanent),partner).run();
+      if(result.meta.changes!==(partner?2:1))return fail("changed",409);
+    }else{
+      const prev=await db.prepare("SELECT * FROM quran_days WHERE reader=? AND date<=? ORDER BY date DESC LIMIT 1")
+        .bind(id,date).first<QuranRow>();
+      const q=forDate(prev??undefined,date);
+      if(q.rev!==rev)return fail("changed",409);
+      if(action==="start" && pageNumber(start) && q.pages===0)q.start=start;
+      else if(action==="add" && q.pages<q.goal && data.page===(q.start-1+q.pages)%604+1)q.pages++;
+      else if(action==="undo" && q.pages>0)q.pages--;
+      else if(action==="reset" && q.pages>0)q.pages=0;
+      else return fail(action==="add"?"changed":"invalid",action==="add"?409:400);
+      // A stale tab must not register the same page twice or replace a newer goal.
+      const result=await db.prepare(`INSERT INTO quran_days (reader,date,start,pages,goal,usual,rev)
+        VALUES (?,?,?,?,?,?,?) ON CONFLICT(reader,date) DO UPDATE SET
+        start=excluded.start,pages=excluded.pages,goal=excluded.goal,usual=excluded.usual,rev=excluded.rev
+        WHERE quran_days.rev=excluded.rev-1`).bind(id,date,q.start,q.pages,q.goal,q.usual,q.rev+1).run();
+      if(result.meta.changes!==1)return fail("changed",409);
+    }
   }
   if(op==="rewind"){
     const {period,to,from,rev}=data;
@@ -173,7 +205,7 @@ async function POST(req:Request) {
   const partnerDays=friend?(await db.prepare(`SELECT date,pages,goal FROM quran_days WHERE reader=? AND date BETWEEN ? AND ?`)
     .bind(friend.id,paired>first?paired:first,date).all<QuranRow>()).results:[];
   const partnerQ=(d:string)=>qPhase(partnerDays.find(r=>r.date===d));
-  const active=friend?{name:friend.name,quran:partnerQ(date),...statuses(record(friend,records,date))}:null;
+  const active=friend?{name:friend.name,goalScope:await goalScope(id,friend.id),quran:partnerQ(date),...statuses(record(friend,records,date))}:null;
   const shared={day:date,name:owner.name,expires:owner.expires&&owner.expires>now?owner.expires:null,friend:active};
   if(!modern){
     const short=(p:'morning'|'evening')=>phase(current,p)==='done'?original:Math.min(original-1,current[p]);

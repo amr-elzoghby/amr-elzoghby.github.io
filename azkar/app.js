@@ -1,4 +1,4 @@
-import {quranReader,followingDay} from "./quran.js?v=3";
+import {quranReader,followingDay} from "./quran.js?v=4";
 import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=3";
 import {icon,decorate} from "./icons.js?v=3";
 import {renderStats} from "./stats.js?v=3";
@@ -307,11 +307,11 @@ function linkField(value){
   return `<input dir="ltr" class="link-field" id="url" aria-label="الرابط" readonly value="${escape(value)}">${btn('copy','نسخ الرابط','copy')}`;
 }
 function invitation(){
-  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الأذكار وورد القرآن في سجلّ آخر ٣٠ يومًا من تاريخ الربط.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
+  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الأذكار وورد القرآن في سجلّ آخر ٣٠ يومًا من تاريخ الربط. يمكن لأي منكما تعديل هدف صفحات القرآن لكليكما.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
 }
 async function partner(){
   if(state.friend){
-    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات أو موضع القراءة أو تفاصيل العدّاد. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
+    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات المقروءة أو موضع القراءة أو تفاصيل العدّاد. أي تعديل لهدف القرآن يسري على كليكما. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
     return;
   }
   if(state.inv&&state.expires>Date.now())return invitation();
@@ -337,7 +337,7 @@ function fromLink(){
     if(inv===state.inv)return invitation();
     if(state.friend)return show('paired','لديك رفيق بالفعل',`<p>يمكنك متابعة شخص واحد فقط. يمكنك إدارة المتابعة الحالية من الصفحة الرئيسية.</p>${btn('close','حسنًا')}`);
     activeInv=inv;
-    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الأذكار وورد القرآن يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. لن تُشارك تفاصيل العدّاد أو موضع القراءة أو عدد الصفحات.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
+    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الأذكار وورد القرآن يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. يمكن لكل منكما تعديل هدف صفحات القرآن لكليكما. يظلّ عدد الصفحات المقروءة وموضع القراءة وتفاصيل العدّاد خاصة بكل منكما.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
   }else if(valid(restore)){
     if(restore===key){toast('هذا حسابك الحالي');return}
     incomingKey=restore;

@@ -301,6 +301,9 @@ tr.current-day b{color:#157160;font-weight:720}
 .q-credit,.zone{display:block;text-align:center;margin:18px auto;color:var(--sub);font-size:.84rem}
 .q-credit a{color:var(--jade)}
 .q-editor{text-align:center}
+.shared-goal{display:flex;align-items:center;gap:12px;text-align:start;line-height:1.75;padding:11px 15px;margin:0 auto 15px;background:#eef7f1;color:var(--jade);border-radius:15px;font-size:.9rem}
+.shared-goal svg{width:26px;height:26px}
+@media(max-width:390px){.shared-goal{padding:9px 11px;gap:9px;font-size:.85rem}}
 .stepper,.scopes,.presets{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px auto 16px}
 .stepper{direction:ltr}
 .stepper button{background:#eaf4ec;color:var(--jade);width:44px;height:44px;font-size:1.55rem;border-radius:50%}

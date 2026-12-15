@@ -39,8 +39,15 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
   let busy=false,stamp='',sequence=0,draft=null,size=read('qSize')||1;
   const q=()=>state().quran;
   const signature=()=>[state().day,q().rev,q().start,q().pages,q().goal,q().usual].join('/');
+  const editKey=()=>signature()+'/'+(state().friend?.goalScope||'');
+  let lastGoal;
   function paint(){
     const data=q(),done=data.pages>=data.goal;
+    const shared=state().friend?.goalScope;
+    if(!busy&&!modal.open&&shared&&shared===lastGoal?.shared&&lastGoal.day===state().day&&lastGoal.goal!==data.goal){
+      toast('تغيّر هدفكما اليوم إلى '+fmt(data.goal)+(data.goal>=3&&data.goal<=10?' صفحات':' صفحة'));
+    }
+    lastGoal={shared,day:state().day,goal:data.goal};
     $('#q-total').textContent=fraction(data);
     $('#q-fill').style.width=fill(data);
     $('#q-open').innerHTML=done?icon('done')+'اكتمل الورد':data.pages||data.start!==1?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
@@ -91,9 +98,11 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
     return icon('done')+'قرأت الصفحة '+fmt(pageOf(data));
   }
   function edit(start){
-    draft=signature();
+    draft=start?signature():editKey();
+    const shared=!start&&Boolean(state().friend);
     const data=q(),value=start?data.start:data.goal;
     show('q-editor',start?'صفحة البداية':'تعديل هدف القرآن',`<div class="q-editor">
+      ${shared?`<div class="shared-goal">${icon('friends')}<span>الهدف مشترك بينك وبين رفيقك. يحتفظ كل منكما بتقدّمه وموضع قراءته.</span></div>`:''}
       <label for="q-number">${start?'ابدأ من صفحة في المصحف':'عدد صفحات الورد'}</label>
       <div class="stepper"><button data-act="qMinus" aria-label="إنقاص صفحة">−</button><input inputmode="numeric" maxlength="3" id="q-number" autocomplete="off" value="${fmt(value)}"><button data-act="qPlus" aria-label="زيادة صفحة">+</button></div>
       ${start?'<p>اختر من ١ إلى ٦٠٤. سيُحفظ موضعك بعد كل صفحة تقرؤها.</p>':`
@@ -103,7 +112,7 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
         <label><input type="radio" name="scope" value="daily">كل يوم</label>
        </div>
        <p id="q-hint"></p>${data.pages?'<p>سيُحفظ ما قرأته اليوم حتى لو قلّلت الهدف.</p>':''}`}
-       ${btn(start?'qSaveStart':'qSaveGoal',start?'الانتقال للصفحة':'حفظ الهدف','done')}
+       ${btn(start?'qSaveStart':'qSaveGoal',start?'الانتقال للصفحة':shared?'حفظ الهدف لكما':'حفظ الهدف','done')}
     </div>`);
     const input=$('#q-number');
     input.addEventListener('focus',()=>input.select());
@@ -113,7 +122,9 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
     if(!start){
       const refresh=()=>{
         const daily=$('input[name="scope"]:checked').value==='daily';
-        $('#q-hint').textContent=daily?'يُطبّق من اليوم ويستمر حتى تغيّره.':'غدًا يعود هدفك المعتاد إلى '+fmt(data.usual)+(data.usual>=3&&data.usual<=10?' صفحات.':' صفحة.');
+        $('#q-hint').textContent=shared
+          ?(daily?'يسري عليكما من اليوم ويستمر حتى يغيّره أحدكما.':'غدًا يعود كل منكما إلى هدفه المعتاد.')
+          :daily?'يُطبّق من اليوم ويستمر حتى تغيّره.':'غدًا يعود هدفك المعتاد إلى '+fmt(data.usual)+(data.usual>=3&&data.usual<=10?' صفحات.':' صفحة.');
         document.querySelectorAll('.preset').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.act.slice(5)===fieldNumber())));
       };
       $('.q-editor').addEventListener('input',refresh);refresh();
@@ -121,19 +132,23 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
   }
   async function mutate(action,extra={},expected=signature()){
     if(busy||!dayCheck())return;
-    if(signature()!==expected){modal.close();toast('تغيّر الورد. راجع التقدّم وحاول مجددًا.');return}
+    if((action==='goal'?editKey():signature())!==expected){
+      modal.close();toast(action==='goal'?'تغيّر الورد أو الارتباط. راجع الهدف قبل حفظه مجددًا.':'تغيّر الورد. راجع التقدّم وحاول مجددًا.');return;
+    }
     const data=q(),day=state().day,dialog=modal.open?$('#modal-title'):null;
     busy=true;root.setAttribute('aria-busy','true');
     try{
       const result=await transact('quran',{day,rev:data.rev,action,...extra});
       if(!result?.quran)throw Error('network');
       if(dialog&&$('#modal-title')===dialog)modal.close();
-      if(action==='goal')toast('تم حفظ '+(extra.permanent?'الهدف اليومي':'هدف اليوم فقط'));
+      if(action==='goal')toast(extra.scope
+        ?(extra.permanent?'تم حفظ الهدف اليومي لكما':'تم تعديل هدفكما لليوم فقط')
+        :'تم حفظ '+(extra.permanent?'الهدف اليومي':'هدف اليوم فقط'));
       if(action==='undo'||action==='reset')toast('تم تحديث ورد القرآن');
     }catch(e){
       if(e.message==='changed'||e.message==='date'){
         if(dialog&&$('#modal-title')===dialog)modal.close();
-        dayCheck();await flush();toast('تم تحديث الورد. راجع موضع القراءة.');
+        dayCheck();await flush();toast(action==='goal'?'تغيّر الورد أو الارتباط. راجع الهدف قبل حفظه مجددًا.':'تم تحديث الورد. راجع موضع القراءة.');
       }else{
         const message='تعذّر تأكيد الحفظ. تحقّق من الاتصال وأعد المحاولة.';
         if(modal.open)note(message);else toast(message);
@@ -156,7 +171,7 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
         const value=fieldNumber();
         if(!Number.isInteger(value)||value<1||value>604)return note('اكتب عددًا صحيحًا من ١ إلى ٦٠٤.');
         if(act==='qSaveStart')return mutate('start',{start:value},draft);
-        return mutate('goal',{goal:value,permanent:$('input[name="scope"]:checked').value==='daily'},draft);
+        return mutate('goal',{goal:value,scope:state().friend?.goalScope??null,permanent:$('input[name="scope"]:checked').value==='daily'},draft);
       }
       case 'qAdd':return mutate('add',{page:pageOf(q())});
       case 'qUndo':return mutate('undo');
