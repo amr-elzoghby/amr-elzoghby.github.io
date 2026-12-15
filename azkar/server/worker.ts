@@ -1,8 +1,29 @@
 import {env} from "cloudflare:workers";
-import {today,total} from "../adhkar.js";
+import {today,totals,original,shift,phase,earned} from "../adhkar.js";
 
 
-type Row = {id: string, partner: string|null, name:string, day:string, morning:number, evening:number, expires:number|null};
+type Counts={amRev:number;pmRev:number;morning:number; evening:number; tahlil:number; istighfar:number; completed:number};
+type Row = {id:string; partner:string|null; name:string; day:string; morning:number; evening:number; expires:number|null; since:string|null; paired:string|null};
+type Entry=Counts & {reader:string;date:string};
+const empty=():Counts=>({amRev:0,pmRev:0,morning:0,evening:0,tahlil:0,istighfar:0,completed:0});
+const flags=(am:number,pm:number)=>(am===original?1:0)|(pm===original?2:0);
+function validDate(s:unknown): s is string {
+  return typeof s==='string' && /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) && shift(s,0)===s;
+}
+function record(reader:Row, rows:Map<string,Entry>, day:string) {
+  const c=rows.get(reader.id+day)||empty();
+  // The old app kept one day per reader. Treat it as a read-only snapshot.
+  if(reader.day===day){
+    if(!c.amRev)c.morning=Math.max(c.morning,reader.morning);
+    if(!c.pmRev)c.evening=Math.max(c.evening,reader.evening);
+    c.completed|=flags(c.amRev?0:reader.morning,c.pmRev?0:reader.evening);
+  }
+  c.completed=earned(c);
+  return c;
+}
+function statuses(c:Counts) {
+  return {morning:phase(c,'morning'),evening:phase(c,'evening')};
+}
 const github = "https://amr-elzoghby.github.io";
 const valid = (value:unknown):value is string => typeof value==="string" && /^[a-f0-9]{64}$/.test(value);
 async function digest(s:string) {
@@ -29,20 +50,44 @@ async function POST(req:Request) {
   let data;
   try {data=JSON.parse(body)} catch {return fail("invalid")}
   if(!valid(data?.key))return fail("invalid");
-  const {op, invitation, name, day, morning, evening}=data;
+  const {op, invitation, name, day, morning, evening, istighfar=0, tahlil=0, amRev=0, pmRev=0}=data;
+  const modern=data.version===2;
+  const archive=modern && data.history===true;
   const id=await digest('reader/'+data.key);
   const now=Date.now(), date=today();
-  if(!["read","sync","name","invite","cancel","join","unlink"].includes(op))return fail("invalid");
-  if(op==="sync" && (day!==date || ![morning,evening].every(x=>Number.isInteger(x)&&x>=0&&x<=total)))return respond({error:"date",day:date},409);
+  if(!["read","sync","name","invite","cancel","join","unlink","rewind"].includes(op))return fail("invalid");
+  if(op==="sync"){
+    const cap=modern?totals:{morning:original,evening:original,istighfar:0,tahlil:0};
+    const ok=(n:number,max:number)=>Number.isInteger(n)&&n>=0&&n<=max;
+    if(!ok(amRev,2147483647)||!ok(pmRev,2147483647)||!validDate(day)||day>date||day<shift(date,modern?-29:0)||!ok(morning,cap.morning)||!ok(evening,cap.evening)||!ok(istighfar,cap.istighfar)||!ok(tahlil,cap.tahlil))
+      return respond({error:"date",day:date},409);
+  }
   if((op==="invite"||op==="join")&&!valid(invitation))return fail("invalid");
   if((op==="name"||op==="join")&&(typeof name!=="string"||name.length>28||/[<>\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(name)))return fail("invalid");
-  if(op!=="read")await db.prepare("INSERT OR IGNORE INTO readers (id) VALUES (?)").bind(id).run();
+  if(op==="rewind"){
+    const {period,to,from,rev}=data;
+    if(!modern || day!==date || (period!=="morning"&&period!=="evening")
+       || ![to,from,rev].every(n=>Number.isSafeInteger(n)&&n>=0) || to>=from)return fail("invalid");
+    // Compare-and-set prevents an old tab from undoing a newer correction.
+    const sql=period==="morning"
+      ? "UPDATE daily SET morning=?,am_rev=am_rev+1,completed=completed & 2 WHERE reader=? AND date=? AND am_rev=? AND morning=?"
+      : "UPDATE daily SET evening=?,pm_rev=pm_rev+1,completed=completed & 1 WHERE reader=? AND date=? AND pm_rev=? AND evening=?";
+    const result=await db.prepare(sql).bind(to,id,date,rev,from).run();
+    if(result.meta.changes!==1)return fail("changed",409);
+  }
+  if(op!=="read"&&op!=="rewind")await db.prepare("INSERT OR IGNORE INTO readers (id,since) VALUES (?,?)").bind(id,op==='sync'?day:date).run();
   if(op==="sync") {
-    // A late, repeated, or offline request cannot lower the saved number.
-    await db.prepare(`UPDATE readers SET
-      morning=CASE WHEN day=?1 THEN MAX(morning,?2) ELSE ?2 END,
-      evening=CASE WHEN day=?1 THEN MAX(evening,?3) ELSE ?3 END, day=?1
-      WHERE id=?4 AND day<=?1`).bind(date,morning,evening,id).run();
+    const legacy=modern?((Number(data.legacy)||0) & ((morning>=original?1:0)|(evening>=original?2:0))):flags(morning,evening);
+    const completed=earned({morning,evening,completed:legacy});
+    // Each date is independent. Delayed offline writes cannot lower a count.
+    await db.prepare(`INSERT INTO daily (reader,date,morning,evening,tahlil,istighfar,completed)
+      VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(reader,date) DO UPDATE SET
+      morning=CASE WHEN am_rev=?8 THEN MAX(morning,excluded.morning) ELSE morning END,
+      evening=CASE WHEN pm_rev=?9 THEN MAX(evening,excluded.evening) ELSE evening END,
+      tahlil=MAX(tahlil,excluded.tahlil),istighfar=MAX(istighfar,excluded.istighfar),
+      completed=completed | (excluded.completed & (CASE WHEN am_rev=?8 THEN 1 ELSE 0 END))
+        | (excluded.completed & (CASE WHEN pm_rev=?9 THEN 2 ELSE 0 END))`)
+      .bind(id,day,morning,evening,tahlil,istighfar,completed,amRev,pmRev).run();
   } else if(op==="name") {
     await db.prepare("UPDATE readers SET name=? WHERE id=?").bind(name.trim(),id).run();
   } else if(op==="invite") {
@@ -60,23 +105,48 @@ async function POST(req:Request) {
       SELECT a.id AS host,b.id AS guest FROM readers a JOIN readers b ON b.id=?1
       WHERE a.invitation=?2 AND a.expires>?3 AND a.partner IS NULL AND b.partner IS NULL AND a.id<>b.id
     ) UPDATE readers SET partner=CASE WHEN id=?1 THEN (SELECT host FROM link) ELSE ?1 END,
-      invitation=NULL,expires=NULL,name=CASE WHEN id=?1 THEN ?4 ELSE name END
+      paired=?5,invitation=NULL,expires=NULL,name=CASE WHEN id=?1 THEN ?4 ELSE name END
       WHERE id IN (SELECT host FROM link UNION ALL SELECT guest FROM link)
-      RETURNING id`).bind(id,key,now,name.trim()).all();
+      RETURNING id`).bind(id,key,now,name.trim(),date).all();
     if(result.results.length!==2)return fail("used",409);
   } else if(op==="unlink") {
-    await db.prepare("UPDATE readers SET partner=NULL,invitation=NULL,expires=NULL WHERE id=?1 OR partner=?1").bind(id).run();
+    await db.prepare("UPDATE readers SET partner=NULL,paired=NULL,invitation=NULL,expires=NULL WHERE id=?1 OR partner=?1").bind(id).run();
   }
-  const me=await db.prepare("SELECT name,day,morning,evening,partner,expires FROM readers WHERE id=?").bind(id).first<Row>();
-  if(!me)return fail("missing",404);
-  const friend=me.partner?await db.prepare("SELECT name,day,morning,evening FROM readers WHERE id=? AND partner=?").bind(me.partner,id).first<Row>():null;
-  const phase=(v:number)=>friend?.day!==date||!v?"waiting":v===total?"done":"reading";
-  return respond({
-    day:date,name:me.name,expires:me.expires&&me.expires>now?me.expires:null,
-    morning:me.day===date?me.morning:0,evening:me.day===date?me.evening:0,
-    previous:me.day&&me.day<date?{day:me.day,morning:me.morning,evening:me.evening}:null,
-    friend:friend?{name:friend.name,morning:phase(friend.morning),evening:phase(friend.evening)}:null
-  });
+  const query="SELECT id,name,day,morning,evening,partner,expires,since,paired FROM readers WHERE id=?1 OR partner=?1";
+  let people=(await db.prepare(query).bind(id).all<Row>()).results;
+  let me=people.find(x=>x.id===id);
+  if(!me)return fail('missing',404);
+  if(people.some(x=>!x.since||(x.partner&&!x.paired))||(op==='sync'&&me.since&&me.since>day)){
+    await db.prepare(`UPDATE readers SET since=CASE WHEN id=?1 THEN MIN(COALESCE(since,?2),?3) ELSE COALESCE(since,?2) END,
+      paired=CASE WHEN partner IS NOT NULL THEN COALESCE(paired,?2) ELSE NULL END
+      WHERE id=?1 OR partner=?1`).bind(id,date,op==='sync'?day:date).run();
+    people=(await db.prepare(query).bind(id).all<Row>()).results;
+    me=people.find(x=>x.id===id);
+    if(!me)return fail('missing',404);
+  }
+  const owner=me, friend=people.find(x=>x.id===owner.partner&&x.partner===id);
+  const first=archive?shift(date,-29):date;
+  const paired=friend?[owner.paired||date,friend.paired||date].sort()[1]:date;
+  const rows=await db.prepare(`SELECT reader,date,morning,evening,tahlil,istighfar,completed,am_rev AS amRev,pm_rev AS pmRev FROM daily
+    WHERE date BETWEEN ?1 AND ?2 AND (reader=?3 OR (reader=?4 AND date>=?5))`)
+    .bind(first,date,id,friend?.id||'',paired).all<Entry>();
+  const records=new Map(rows.results.map(r=>[r.reader+r.date,r]));
+  const current=record(owner,records,date);
+  const active=friend?{name:friend.name,...statuses(record(friend,records,date))}:null;
+  const shared={day:date,name:owner.name,expires:owner.expires&&owner.expires>now?owner.expires:null,friend:active};
+  if(!modern){
+    const short=(p:'morning'|'evening')=>phase(current,p)==='done'?original:Math.min(original-1,current[p]);
+    return respond({...shared,morning:short("morning"),evening:short("evening"),previous:null});
+  }
+  // Never expose raw counters, identifiers or dates that precede the pairing.
+  const history=archive?Array.from({length:30},(_,i)=>{
+    const d=shift(date,-i);
+    const known=d>=(owner.since||date)||owner.day===d||records.has(id+d);
+    return {date:d,me:known?statuses(record(owner,records,d)):null,
+      friend:friend&&d>=paired?statuses(record(friend,records,d)):null};
+  }):undefined;
+  return respond({...shared,morning:current.morning,evening:current.evening,tahlil:current.tahlil,
+    istighfar:current.istighfar,amRev:current.amRev,pmRev:current.pmRev,completed:current.completed,history});
 }
 
 export default {

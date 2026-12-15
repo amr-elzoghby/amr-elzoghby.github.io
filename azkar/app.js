@@ -1,5 +1,6 @@
-import {adhkar,total,position,today} from "./adhkar.js";
-import {icon,decorate} from "./icons.js";
+import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=2";
+import {icon,decorate} from "./icons.js?v=2";
+import {renderStats} from "./stats.js?v=2";
 
 const $=selector=>document.querySelector(selector);
 const fmt=x=>Number(x).toLocaleString('ar-EG');
@@ -16,7 +17,34 @@ function write(k,v){try{localStorage.setItem(storage+k,JSON.stringify(v))}catch{
 const initial=read('active');
 let key=valid(initial)?initial:token();
 write('active',key);
-let state=read(key)||{name:'',day:today(),morning:0,evening:0};
+const revisions={morning:'amRev',evening:'pmRev'};
+const zero=()=>({morning:0,evening:0,tahlil:0,istighfar:0,completed:0,amRev:0,pmRev:0,dirty:false});
+function loadAccount(access){
+  const old=read(access)||{};
+  const data={...zero(),name:'',day:today(),offline:[],...old,version:2};
+  if(!old.version){
+    data.completed=(old.morning===original?1:0)|(old.evening===original?2:0);
+    if(old.previous?.day && old.previous.day<data.day && (old.previous.morning||old.previous.evening)) {
+      const prev=old.previous;
+      data.offline.push({...zero(),...prev,legacy:(prev.morning===original?1:0)|(prev.evening===original?2:0)});
+    }
+    delete data.previous;
+  }
+  data.offline=data.offline.filter(r=>r.day>=shift(today(),-29));
+  return data;
+}
+let state=loadAccount(key),range=7,historyRows=[],undoing=false;
+const viewingStats=()=>!$('#stats').hidden;
+const drawStats=()=>renderStats(state,historyRows,range,failed);
+function openStats(){
+  if(modal.open)modal.close();
+  dayCheck();
+  mode='';$('#home').hidden=true;$('#reader').hidden=true;$('#stats').hidden=false;
+  $('#statsBtn').setAttribute('aria-current','page');document.title='سجلّ الأذكار | سَكِينَة';
+  drawStats();window.scrollTo(0,0);
+  if(!state.registered){state.registered=true;state.dirty=true;store()}
+  flush();
+}
 let mode='',timer,toastTimer,guard=0,failed=false,activeInv='',incomingKey='',screen='',pending=Promise.resolve();
 let size=read('size')||1;
 const modal=$('#dialog');
@@ -37,50 +65,66 @@ function status(){
 function dayCheck() {
   const day=today();
   if(state.day===day)return true;
-  state.previous={day:state.day,morning:state.morning,evening:state.evening};
-  state.morning=0;state.evening=0;state.day=day;state.dirty=false;
+  if(state.day<day&&(state.dirty||state.morning||state.evening)){
+    state.offline.push(progress());
+    state.offline=state.offline.filter(r=>r.day>=shift(day,-29));
+  }
+  Object.assign(state,zero(),{day});
   if(state.friend)state.friend={...state.friend,morning:'waiting',evening:'waiting'};
-  store();home();toast('بدأ يوم جديد بتوقيت القاهرة.');return false;
-}
-function previous(period){
-  const p=state.previous;
-  return p&&p.day<state.day&&!state[period]&&p[period]>0&&p[period]<total?p[period]:0;
+  store();
+  if(viewingStats())paint();else home();
+  toast('بدأ يوم جديد بتوقيت القاهرة.');return false;
 }
 function paint(){
   $('#date').textContent=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Cairo'}).format(new Date());
   $('#date').dateTime=state.day;
   $('#accountName').textContent=state.name||'حسابي';
   for(const period in labels){
-    const card=$('.card.'+period), count=state[period], {index}=position(period,count), done=count===total;
+    const card=$('.card.'+period), count=state[period], {index}=position(period,count), done=count===totals[period];
     card.querySelector('.info').textContent=done?'تمّ ورد اليوم':count?`الذِّكر ${fmt(index+1)} من ${fmt(adhkar[period].length)}`:`${fmt(adhkar[period].length)} ذكرًا`;
-    card.querySelector('.cta').innerHTML=done?icon('done')+'اكتمل الورد':count||previous(period)?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
+    card.querySelector('.cta').innerHTML=done?icon('done')+'اكتمل الورد':count?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
   }
   const f=state.friend;
   $('#partnerHeading').textContent=f?f.name||'رفيقي':'رفيق الذِّكر';
-  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'في انتظار قبول الدعوة':'تابعا أذكار اليوم معًا.';
+  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أذكار اليوم معًا.';
   $('#statuses').innerHTML=f?['morning','evening'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':'moon')} ${p==='morning'?'الصباح':'المساء'}<b class="${f[p]}">${phases[f[p]]}</b></div>`).join(''):'';
   $('#invite').innerHTML=f?icon('friends')+'إدارة':icon('add')+(state.inv&&state.expires>Date.now()?'رابط الدعوة':'دعوة رفيق');
-  status();
+  status();if(viewingStats())drawStats();
 }
 function home(){
   if(modal.open)modal.close();
+  $('#stats').hidden=true;$('#statsBtn').removeAttribute('aria-current');
   mode='';$('#home').hidden=false;$('#reader').hidden=true;$('#reader').innerHTML='';
   document.title='سَكِينَة | أذكار الصباح والمساء';paint();window.scrollTo(0,0);
 }
-function openReader(p,skip=false){
-  if(!skip&&previous(p)){
-    const saved=position(p,previous(p));
-    return show('previous-'+p,'ورد سابق لم يكتمل',`<p>توقّفت عند «${saved.item.title}» وبقي ${fmt(saved.left)} من التكرارات. يمكنك إكماله ضمن ورد اليوم أو البدء من جديد.</p>${btn('carry','أكمل من حيث توقّفت','resume')}${btn('fresh','ابدأ ورد اليوم من أوله','book','soft')}`);
-  }
+function openReader(p){
+  $('#stats').hidden=true;$('#statsBtn').removeAttribute('aria-current');
   if(modal.open)modal.close();
   mode=p;$('#home').hidden=true;$('#reader').hidden=false;
   document.title=labels[p]+' | سَكِينَة';renderReader(true);
+}
+const repeats=n=>n===1?'مرة واحدة':fmt(n)+(n<=10?' مرات':' مرة');
+function options(index){
+  const previous=index>0&&index<adhkar[mode].length;
+  return `<div class="corrections">
+   ${previous?btn('previous','الذِّكر السابق','book','minor'):''}
+   ${btn('undo','تراجع عن ضغطة','undo','minor')}
+   ${btn('restart','إعادة من البداية','reload','minor')}
+  </div>`;
+}
+function optional(){
+  return `<div class="extra"><h3>أذكار إضافية لليوم</h3>
+    <p>اختيارية ولا تغيّر حالة إتمام الورد. احتسبنا التهليلات العشر من ورد الصباح.</p>
+    ${Object.entries(additions).map(([k,a])=>`<div class="extra-item"><h4>${a.title}</h4><p>${a.text}</p><small>${a.ref}</small>
+     <button data-act="${k}" class="soft" ${state[k]>=totals[k]?'disabled':''}>${icon('done')}<span id="${k}" aria-live="polite">${state[k]>=totals[k]?'تمّ الإتمام':'قرأتُ · المتبقّي '+fmt(totals[k]-state[k])}</span></button></div>`).join('')}
+  </div>`;
 }
 function renderReader(reset=false){
   if(!mode)return;
   const n=state[mode],{item,index,left}=position(mode,n), reader=$('#reader');
   if(!reset&&item&&reader.dataset.item===mode+index&&$('#remain')){
     $('#remain').textContent=fmt(left);$('.meter i').style.width=(index+1-left/item.times)/adhkar[mode].length*100+'%';
+    if(n&&!$('.corrections'))$('.controls').insertAdjacentHTML('afterend',options(index));
     return;
   }
   reader.dataset.item=mode+index;
@@ -95,48 +139,109 @@ function renderReader(reset=false){
   <article class="reading-card">${item?`
    <div class="reading-meta"><h2 style="font:inherit">${item.title}</h2><span>${fmt(index+1)} من ${fmt(adhkar[mode].length)}</span></div>
    <div class="meter"><i style="width:${(index+1-left/item.times)/adhkar[mode].length*100}%"></i></div>
+   ${(state.completed&bits[mode])&&n>=original?'<div class="kept">إتمام الورد السابق محفوظ. يمكنك قراءة الإضافات الآن.</div>':''}
    <div class="recitation"><p>${item.bismillah?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ<br>':''}${text}</p><small>${item.ref}</small></div>
-   <div class="controls"><span class="step">${item.times===1?'مرة واحدة':item.times===3?'٣ مرات':'١٠٠ مرة'}</span>
+   <div class="controls"><span class="step">${repeats(item.times)}</span>
     <button class="count" data-act="count"><strong id="remain" aria-live="polite">${fmt(left)}</strong><small>متبقّي</small><span class="divider"></span>قرأتُ ${icon('done')}</button>
-   </div>`:`
+   </div>${n?options(index):''}`:`
    <div class="complete" role="status"><span class="seal">${icon('done')}</span><h2>تم الإنهاء بنجاح</h2>
-   <p>أتممتَ ${labels[mode]}، تقبّل الله منك.</p>${btn('home','العودة للرئيسية','house')}</div>`}
+   <p>أتممتَ ${labels[mode]}، تقبّل الله منك.</p>${btn('home','العودة للرئيسية','house')}${options(index)}</div>${mode==='morning'?optional():''}`}
   </article>`;
   window.scrollTo(0,0);
 }
 function changed(){
   state.dirty=true;state.registered=true;store();paint();renderReader();
   clearTimeout(timer);
-  timer=setTimeout(flush,!mode||state[mode]===total?0:400);
+  timer=setTimeout(flush,!mode||state[mode]===totals[mode]?0:400);
 }
 function countOnce(){
-  if(!mode||performance.now()<guard||!dayCheck()||!mode||state[mode]>=total)return;
+  if(undoing||!mode||performance.now()<guard||!dayCheck()||state[mode]>=totals[mode])return;
   const before=position(mode,state[mode]);
   state[mode]++;
   if(before.left===1)guard=performance.now()+390;
   changed();
 }
+function extraTap(k) {
+  if(undoing||mode!=='morning'||!dayCheck()||state.morning<totals.morning||state[k]>=totals[k])return;
+  state[k]++;state.dirty=true;store();
+  const el=$('#'+k);
+  el.textContent=state[k]===totals[k]?'تمّ الإتمام':'قرأتُ · المتبقّي '+fmt(totals[k]-state[k]);
+  if(state[k]===totals[k])el.parentElement.disabled=true;
+  clearTimeout(timer);timer=setTimeout(flush,350);
+}
+let correction;
+function askCorrection(act){
+  if(undoing||!mode||!dayCheck()||!state[mode])return;
+  const from=state[mode], {index}=position(mode,from);
+  const to=act==='restart'?0:act==='undo'?from-1:
+    adhkar[mode].slice(0,Math.max(0,index-1)).reduce((n,d)=>n+d.times,0);
+  correction={day:state.day,period:mode,rev:state[revisions[mode]],from,to};
+  if(act==='undo'&&from<totals[mode]&&!(state.completed&bits[mode]))return applyCorrection();
+  const title=act==='restart'?'إعادة '+labels[mode]+'؟':act==='undo'?'تراجع عن آخر ضغطة؟':'الرجوع للذِّكر السابق؟';
+  const description=act==='restart'?'سيعود عدّاد هذا الورد إلى البداية.':act==='undo'?'سيُلغى آخر تكرار وحالة الإتمام.':'ستعود إلى بداية «'+position(mode,to).item.title+'» وتُلغى التكرارات من هناك.';
+  show('correct',title,`<p>${description} سيتحدّث سجلّ اليوم وحالة الورد عند رفيقك. لن يتغيّر وردك الآخر أو سجل الأيام السابقة.</p>${btn('confirmCorrection',act==='restart'?'إعادة الورد':act==='undo'?'تراجع عن الضغطة':'العودة للذِّكر','undo')}${btn('close','إلغاء','','soft')}`);
+}
+async function applyCorrection(){
+  const c=correction;
+  if(!c||undoing||!dayCheck()||c.day!==state.day||c.period!==mode)return;
+  undoing=true;clearTimeout(timer);
+  const panel=$('#reader');panel.setAttribute('aria-busy','true');
+  try{
+    // Save any still-local taps first. Compare both count and revision on the server.
+    await transact('sync',progress());
+    if(c.rev!==state[revisions[c.period]]||c.from!==state[c.period])throw Error('changed');
+    await transact('rewind',c);
+    if(modal.open&&screen==='correct')modal.close();
+    if(mode===c.period)renderReader(true);
+    guard=performance.now()+240;toast(c.to===0?'بدأ الورد من جديد':'تم تحديث العدّاد');
+  }catch(err){
+    if(err.message==='changed'){if(modal.open)modal.close();await flush()}
+    else{await flush();if(state[revisions[c.period]]>c.rev&&state[c.period]===c.to){if(modal.open)modal.close();toast('تم تحديث العدّاد');return}}
+    throw err;
+  }finally{undoing=false;panel.removeAttribute('aria-busy')}
+}
 async function request(params,access=key){
   const control=new AbortController(), timeout=setTimeout(()=>control.abort(),10000);
   try {
-    const res=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...params,key:access}),credentials:'omit',cache:'no-store',signal:control.signal,keepalive:true});
+    const res=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...params,key:access,version:2,history:viewingStats()}),credentials:'omit',cache:'no-store',signal:control.signal,keepalive:true});
     const data=await res.json();
     if(!res.ok||!data.day)throw new Error(data.error||'network');
     return data;
   }finally{clearTimeout(timeout)}
 }
+function mergeCounts(other){
+  for(const p in revisions){
+    const field=revisions[p],mask=bits[p];
+    const rev=other[field]||0;
+    if(rev<state[field])continue;
+    if(rev>state[field]){
+      state[p]=other[p];state[field]=rev;state.completed&=~mask;
+    }else state[p]=Math.max(state[p],other[p]);
+    state.completed|=(other.completed||0)&mask;
+  }
+  for(const k in additions)state[k]=Math.max(state[k],other[k]||0);
+}
 function merge(data){
-  const before=mode?state[mode]:0;
+  const before=mode?state[mode]:0, prevExtras=state.istighfar+state.tahlil;
+  if(!data.friend||!state.friend)historyRows=[];
+  const wasPaired=Boolean(state.friend);
   state.registered=true;state.name=data.name;state.friend=data.friend;state.expires=data.expires;
   if(!state.expires)state.inv='';
-  if(data.previous&&(!state.previous||data.previous.day>state.previous.day))state.previous=data.previous;
+  if(!state.expires&&!data.friend&&modal.open&&screen==='invite'){
+    show('expired','انتهت صلاحية الدعوة',btn('partner','إنشاء دعوة جديدة','add'));
+  }
+  if(data.history)historyRows=data.history;
   if(data.day===state.day){
-    state.morning=Math.max(state.morning,data.morning);state.evening=Math.max(state.evening,data.evening);
-    state.dirty=state.morning>data.morning||state.evening>data.evening;
+    mergeCounts(data);
+    state.dirty=Object.keys(totals).some(p=>state[p]>(data[p]||0));
   }
   failed=false;store();paint();
-  if(mode&&state[mode]!==before)renderReader();
-  if(state.friend&&modal.open&&['invite','inviting'].includes(screen)){modal.close();toast('انضمّ رفيقك بنجاح')}
+  if(mode&&state[mode]!==before)renderReader(true);
+  else if(mode==='morning'&&$('.extra')&&prevExtras!==state.istighfar+state.tahlil)$('.extra').outerHTML=optional();
+  if(!wasPaired&&state.friend){
+    if(modal.open&&['invite','inviting'].includes(screen))modal.close();
+    if(!modal.open)toast('تم الربط مع رفيقك');
+  }
 }
 function transact(op,extra={}){
   const access=key;
@@ -149,10 +254,17 @@ function transact(op,extra={}){
   pending=next.catch(()=>{});
   return next;
 }
-const progress=()=>({day:state.day,morning:state.morning,evening:state.evening});
+const progress=()=>({day:state.day,morning:state.morning,evening:state.evening,amRev:state.amRev,pmRev:state.pmRev,tahlil:state.tahlil,istighfar:state.istighfar,legacy:state.completed});
 async function flush(){
-  if(!state.registered&&!state.dirty)return;
+  if(!state.registered&&!state.dirty&&!state.offline.length)return;
+  const access=key;
   try {
+    for(const rec of [...state.offline]){
+      if(key!==access)return;
+      if(rec.day>=shift(state.day,-29))await transact('sync',rec);
+      if(key!==access)return;
+      state.offline=state.offline.filter(r=>r.day!==rec.day);store();
+    }
     if(state.dirty)await transact('sync',progress());
     else await transact('read');
   }catch(e){
@@ -161,7 +273,7 @@ async function flush(){
   }
 }
 function flushExit(){
-  if(state.dirty&&navigator.sendBeacon)navigator.sendBeacon(api,JSON.stringify({op:'sync',key,...progress()}));
+  if(state.dirty&&navigator.sendBeacon)navigator.sendBeacon(api,JSON.stringify({op:'sync',version:2,key,...progress()}));
 }
 function btn(act,label,ico,cls='primary') {
   return `<button class="${cls}" data-act="${act}">${ico?icon(ico):''}${label}</button>`;
@@ -182,11 +294,11 @@ function linkField(value){
   return `<input dir="ltr" class="link-field" id="url" aria-label="الرابط" readonly value="${escape(value)}">${btn('copy','نسخ الرابط','copy')}`;
 }
 function invitation(){
-  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. بعد القبول، يرى كل منكما اسم الآخر وحالة ورد الصباح والمساء فقط.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
+  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الوردين في سجلّ آخر ٣٠ يومًا من تاريخ الربط.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
 }
 async function partner(){
   if(state.friend){
-    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتم مشاركة حالة الوردين فقط. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
+    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الوردين من يوم الربط فقط، دون تفاصيل العدّاد. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
     return;
   }
   if(state.inv&&state.expires>Date.now())return invitation();
@@ -212,7 +324,7 @@ function fromLink(){
     if(inv===state.inv)return invitation();
     if(state.friend)return show('paired','لديك رفيق بالفعل',`<p>يمكنك متابعة شخص واحد فقط. يمكنك إدارة المتابعة الحالية من الصفحة الرئيسية.</p>${btn('close','حسنًا')}`);
     activeInv=inv;
-    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة أذكار الصباح والمساء لهذا اليوم. لن تُشارك تفاصيل العدّاد.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
+    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الصباح والمساء يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. لن تُشارك تفاصيل العدّاد.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
   }else if(valid(restore)){
     if(restore===key){toast('هذا حسابك الحالي');return}
     incomingKey=restore;
@@ -224,14 +336,14 @@ async function action(act){
   switch(act){
     case 'close':return modal.close();
     case 'home':return home();
+    case 'stats':return openStats();
+    case 'week':case 'month':range=act==='week'?7:30;drawStats();return;
+    case 'reloadStats':await flush();toast(failed?'تعذّر تحديث السجل':'تم تحديث السجل');return;
+    case 'undo':case 'restart':case 'previous':return askCorrection(act);
+    case 'confirmCorrection':return applyCorrection();
+    case 'istighfar':case 'tahlil':return extraTap(act);
     case 'morning':case 'evening':dayCheck();return openReader(act);
     case 'count':return countOnce();
-    case 'carry':case 'fresh':{
-      const period=screen.slice(9);
-      if(act==='carry')state[period]=previous(period);
-      if(state.previous)state.previous[period]=0;
-      store();openReader(period,true);if(act==='carry')changed();return;
-    }
     case 'larger':case 'smaller':
       size=Math.round(Math.min(1.6,Math.max(.85,size+(act==='larger'?.15:-.15)))*100)/100;
       write('size',size);$('#reader').style.setProperty('--size',size);return;
@@ -264,7 +376,7 @@ async function action(act){
       if(state.dirty)await transact('sync',progress());
       const data=await request({op:'read'},incomingKey);
       key=incomingKey;write('active',key);incomingKey='';
-      state=read(key)||{morning:0,evening:0,day:today()};dayCheck();merge(data);home();toast('تم فتح حسابك');return;
+      historyRows=[];state=loadAccount(key);dayCheck();merge(data);home();toast('تم فتح حسابك');return;
     }
   }
 }
@@ -275,7 +387,7 @@ document.addEventListener('click',async e=>{
   if(lock){btn.disabled=true;note('')}
   try{await action(btn.dataset.act)}
   catch(err){
-    const msg=({missing:'تعذّر العثور على الحساب. تحقّق من الرابط.',used:'الدعوة منتهية أو مستخدمة. اطلب رابط دعوة جديدًا.',invalid:'تأكّد من الاسم أو الرابط.',paired:'الحساب مرتبط برفيق بالفعل.',date:'تحقّق من تاريخ الجهاز.'})[err.message]||'تعذّر الاتصال. حاول مرة أخرى عند توفر الإنترنت.';
+    const msg=({changed:'تغيّر العدّاد على جهاز آخر. راجع العدد ثم أعد المحاولة.',missing:'تعذّر العثور على الحساب. تحقّق من الرابط.',used:'الدعوة منتهية أو مستخدمة. اطلب رابط دعوة جديدًا.',invalid:'تأكّد من الاسم أو الرابط.',paired:'الحساب مرتبط برفيق بالفعل.',date:'تحقّق من تاريخ الجهاز.'})[err.message]||'تعذّر الاتصال. حاول مرة أخرى عند توفر الإنترنت.';
     if(modal.open)note(msg);else toast(msg);
     if(err.message==='used'||err.message==='paired')flush();
   }finally{if(lock)btn.disabled=false}
@@ -287,8 +399,11 @@ window.addEventListener('storage',e=>{
   if(e.key!==storage+key)return;
   const other=read(key);if(!other||other.day!==state.day)return;
   const prev=mode?state[mode]:0;
-  state={...other,morning:Math.max(other.morning,state.morning),evening:Math.max(other.evening,state.evening)};
-  paint();if(mode&&state[mode]!==prev)renderReader();
+  mergeCounts(other);
+  state.name=other.name;state.friend=other.friend;state.inv=other.inv;state.expires=other.expires;
+  if(!state.friend)historyRows=[];
+  state.registered=state.registered||other.registered;
+  paint();if(mode&&state[mode]!==prev)renderReader(true);
 });
 window.addEventListener('online',flush);
 window.addEventListener('pagehide',flushExit);
@@ -299,7 +414,7 @@ document.addEventListener('visibilitychange',()=>{
 setInterval(()=>{
   if(document.hidden)return;
   dayCheck();
-  if(state.dirty||failed||state.friend||state.inv||(!mode&&state.registered))flush();
+  if(state.dirty||failed||state.offline.length||state.friend||state.inv||(!mode&&state.registered))flush();
 },15000);
-decorate();dayCheck();paint();fromLink();flush();
+decorate();dayCheck();store();paint();fromLink();flush();
 

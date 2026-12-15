@@ -1,4 +1,11 @@
 const shapes={
+ undo:'<path d="M21 19v-3a7 7 0 0 0-7-7H4m5-5L4 9l5 5"/>',
+ stats:'<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8" stroke-linecap="round" stroke-width="2"/>',
+ half:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/>',
+ tick:'<path d="m5 12 4 4 10-10" stroke-width="2.7"/>',
+ empty:'<circle cx="12" cy="12" r="8.3"/>',
+ dash:'<path d="M6 12h12"/>',
+ reload:'<path d="M20 10a8 8 0 1 0-1.5 7M20 4v6h-6"/>',
  person:'<circle cx="12" cy="7.5" r="3.6"/><path d="M4.5 20c0-7.7 15-7.7 15 0"/>',
  down:'<path d="m6 9 6 6 6-6"/>',
  sun:'<circle cx="12" cy="12" r="5"/><path d="M12 1v2.7M12 20.3V23M1 12h2.7M20.3 12H23M4.2 4.2l2 2M17.8 17.8l2 2M19.8 4.2l-2 2M6.2 17.8l-2 2"/>',

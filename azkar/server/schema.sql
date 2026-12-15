@@ -10,4 +10,17 @@ CREATE TABLE `readers` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `readers_partner_unique` ON `readers` (`partner`);--> statement-breakpoint
-CREATE UNIQUE INDEX `readers_invitation_unique` ON `readers` (`invitation`);
+CREATE UNIQUE INDEX `readers_invitation_unique` ON `readers` (`invitation`);CREATE TABLE `daily` (
+	`reader` text NOT NULL,
+	`date` text NOT NULL,
+	`morning` integer DEFAULT 0 NOT NULL,
+	`evening` integer DEFAULT 0 NOT NULL,
+	`istighfar` integer DEFAULT 0 NOT NULL,
+	`tahlil` integer DEFAULT 0 NOT NULL,
+	`completed` integer DEFAULT 0 NOT NULL,
+	PRIMARY KEY(`reader`, `date`)
+);
+--> statement-breakpoint
+ALTER TABLE `readers` ADD `since` text;--> statement-breakpoint
+ALTER TABLE `readers` ADD `paired` text;ALTER TABLE `daily` ADD `am_rev` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE `daily` ADD `pm_rev` integer DEFAULT 0 NOT NULL;

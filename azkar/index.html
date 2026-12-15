@@ -8,15 +8,17 @@
 <link href="./favicon.svg" rel="icon" type="image/svg+xml">
 <link rel="preload" href="./assets/amiri.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./assets/sans.woff2" as="font" type="font/woff2" crossorigin>
-<link href="./style.css" rel="stylesheet">
-<script type="module" src="./app.js"></script>
+<link href="./style.css?v=2" rel="stylesheet">
+<script type="module" src="./app.js?v=2"></script>
 </head>
 <body>
 <div class="pattern" aria-hidden="true"></div>
 <header class="top">
  <button class="brand" data-act="home" aria-label="سَكِينَة، الرئيسية"><img src="./favicon.svg" width="48" height="48" alt=""><span>سَكِينَة</span></button>
+ <nav class="nav-tools" aria-label="أدوات الورد">
+ <button id="statsBtn" class="stats-link" data-act="stats"><i data-ico="stats"></i>الإحصائيات</button>
  <button class="account" data-act="profile"><span class="avatar" data-ico="person"></span><b id="accountName">حسابي</b><i data-ico="down"></i></button>
-</header>
+</nav></header>
 <main id="home">
  <div class="intro">
   <h1><span class="flourish"></span>أذكار اليوم<span class="flourish"></span></h1>
@@ -25,11 +27,11 @@
  <div class="cards">
   <button class="card morning" data-act="morning">
    <img class="scene" src="./assets/morning.webp" fetchpriority="high" alt="" width="1254" height="625">
-   <span class="details"><i class="sky" data-ico="sun"></i><strong>أذكار الصباح</strong><span class="info">١٥ ذكرًا</span><span class="cta"><i data-ico="book"></i>ابدأ القراءة</span></span>
+   <span class="details"><i class="sky" data-ico="sun"></i><strong>أذكار الصباح</strong><span class="info">٢٣ ذكرًا</span><span class="cta"><i data-ico="book"></i>ابدأ القراءة</span></span>
   </button>
   <button class="card evening" data-act="evening">
    <img class="scene" src="./assets/evening.webp" fetchpriority="high" alt="" width="1254" height="625">
-   <span class="details"><i class="sky" data-ico="moon"></i><strong>أذكار المساء</strong><span class="info">١٥ ذكرًا</span><span class="cta"><i data-ico="book"></i>ابدأ القراءة</span></span>
+   <span class="details"><i class="sky" data-ico="moon"></i><strong>أذكار المساء</strong><span class="info">٢٢ ذكرًا</span><span class="cta"><i data-ico="book"></i>ابدأ القراءة</span></span>
   </button>
  </div>
  <section class="companion" aria-labelledby="partnerHeading">
@@ -40,6 +42,26 @@
  <footer><span class="flower"></span><span>﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾</span><span class="flower"></span></footer>
 </main>
 <main id="reader" hidden></main>
+<main id="stats" hidden>
+ <div class="stat-heading">
+  <button class="back" data-act="home"><i data-ico="house"></i>الرئيسية</button>
+  <h1>سجلّ الأذكار</h1>
+  <button class="refresh" data-act="reloadStats" aria-label="تحديث السجل"><i data-ico="reload"></i>تحديث</button>
+ </div>
+ <div class="stats-bar">
+  <div class="range" role="group" aria-label="فترة التقرير">
+   <button data-act="week" data-days="7" aria-pressed="true">آخر ٧ أيام</button>
+   <button data-act="month" data-days="30" aria-pressed="false">آخر ٣٠ يومًا</button>
+  </div>
+  <small>يتجدّد يوميًا بتوقيت القاهرة</small>
+ </div>
+ <section id="summary" aria-label="ملخص الفترة"></section>
+ <div class="report">
+  <div id="key"></div>
+  <div id="grid"></div>
+ </div>
+ <p id="statsNote" role="status"></p>
+</main>
 <div id="connection" role="status" hidden></div>
 <dialog id="dialog" aria-labelledby="modal-title"><button class="close" data-act="close" aria-label="إغلاق" data-ico="close"></button><div id="modal"></div><p id="notice" role="status" hidden></p></dialog>
 <div id="toast" role="status" hidden></div>
