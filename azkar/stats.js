@@ -1,5 +1,5 @@
-import {icon} from './icons.js?v=2';
-import {shift,phase} from './adhkar.js?v=2';
+import {icon} from './icons.js?v=3';
+import {shift,phase} from './adhkar.js?v=3';
 
 const num=n=>n.toLocaleString('ar-EG');
 const modes=['morning','evening'];
@@ -26,14 +26,33 @@ export function daysFor(state,history,range) {
     const date=shift(state.day,-i);
     const known=items.get(date);
     const own=i===0?state:state.offline?.find(r=>r.day===date);
-    return {date,
+    return {date,quran:i===0?state.quran:known?.quran,
       me:own?union(known?.me,dailyStatus(own)):known?.me,
       friend:state.friend?(i===0?state.friend:known?.friend):null};
   });
 }
-export function renderStats(state,history,range,failed){
+function renderQuran(rows,side){
+  const phase=q=>!q?'empty':q.pages>=q.goal?'done':q.pages?'reading':'waiting';
+  const done=rows.filter(row=>phase(row.quran)==='done');
+  const total=rows.reduce((sum,row)=>sum+(row.quran?.pages||0),0);
+  const jointly=done.filter(row=>row.friend?.quran==='done').length;
+  document.querySelector('#summary').innerHTML=metric(total,'صفحات قرأتها')+metric(done.length,'أيام أتممتها')+
+    (side?metric(jointly,'أيام أتممناها معًا'):metric(rows.filter(r=>r.quran?.pages).length,'أيام قرأت فيها'));
+  const lines=rows.map(({date,quran,friend},i)=>{
+    const d=new Date(date+'T12:00:00Z');
+    const title=i===0?'اليوم':i===1?'أمس':dayNames.format(d);
+    return `<tr class="${i===0?'current-day':''}"><th scope="row"><b>${title}</b><time datetime="${date}">${dateNames.format(d)}</time></th>
+      <td>${quran?num(quran.pages)+' من '+num(quran.goal):'—'}</td><td>${mark(phase(quran))}</td>${side?'<td>'+mark(friend?.quran)+'</td>':''}</tr>`;
+  }).join('');
+  document.querySelector('#grid').innerHTML=`<table class="q-table" aria-label="سجل قراءة القرآن"><thead><tr><th scope="col">اليوم</th><th scope="col">صفحاتي</th><th scope="col">حالتي</th>${side?'<th scope="col"><bdi id="otherName"></bdi></th>':''}</tr></thead><tbody>${lines}</tbody></table>`;
+}
+export function renderStats(state,history,range,failed,qReport=false){
   const side=state.friend;
   const rows=daysFor(state,history,range);
+  document.querySelector('[data-act="qStats"]').setAttribute('aria-pressed',String(qReport));
+  document.querySelector('[data-act="azStats"]').setAttribute('aria-pressed',String(!qReport));
+  if(qReport)renderQuran(rows,side);
+  else{
   const count=(who,p)=>rows.filter(r=>r[who]?.[p]==='done').length;
   const totalFor=who=>count(who,'morning')+count(who,'evening');
   const summary=side?
@@ -49,6 +68,7 @@ export function renderStats(state,history,range,failed){
   document.querySelector('#summary').innerHTML=summary;
   document.querySelector('#grid').innerHTML=`<table class="${side?'paired':'solo'}" aria-label="متابعة آخر ${num(range)} أيام"><thead><tr><th scope="col" rowspan="2">اليوم</th><th colspan="2" scope="colgroup">أنا</th>${side?'<th colspan="2" scope="colgroup"><bdi id="otherName"></bdi></th>':''}</tr>
     <tr>${group}${side?group:''}</tr></thead><tbody>${trs}</tbody></table>`;
+  }
   if(side)document.querySelector('#otherName').textContent=side.name||'رفيقي';
   document.querySelector('#key').innerHTML=Object.keys(labels).map(p=>`<span>${mark(p,true)}</span>`).join('');
   document.querySelectorAll('[data-days]').forEach(button=>button.setAttribute('aria-pressed',String(+button.dataset.days===range)));

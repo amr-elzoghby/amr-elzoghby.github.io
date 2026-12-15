@@ -2,14 +2,14 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>سَكِينَة | أذكار الصباح والمساء</title>
-<meta name="description" content="ورد الصباح والمساء مع عدّاد يحفظ موضعك، ومتابعة خاصة بينك وبين رفيقك.">
+<title>سَكِينَة | الأذكار وورد القرآن</title>
+<meta name="description" content="ورد القرآن وأذكار الصباح والمساء مع عدّاد يحفظ موضعك، ومتابعة خاصة بينك وبين رفيقك.">
 <meta name="theme-color" content="#fcfaf5"><meta name="referrer" content="no-referrer">
 <link href="./favicon.svg" rel="icon" type="image/svg+xml">
 <link rel="preload" href="./assets/amiri.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./assets/sans.woff2" as="font" type="font/woff2" crossorigin>
-<link href="./style.css?v=2" rel="stylesheet">
-<script type="module" src="./app.js?v=2"></script>
+<link href="./style.css?v=3" rel="stylesheet">
+<script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
 <div class="pattern" aria-hidden="true"></div>
@@ -21,7 +21,7 @@
 </nav></header>
 <main id="home">
  <div class="intro">
-  <h1><span class="flourish"></span>أذكار اليوم<span class="flourish"></span></h1>
+  <h1><span class="flourish"></span>أوراد اليوم<span class="flourish"></span></h1>
   <div class="date"><i data-ico="calendar"></i><time id="date"></time></div>
  </div>
  <div class="cards">
@@ -34,18 +34,28 @@
    <span class="details"><i class="sky" data-ico="moon"></i><strong>أذكار المساء</strong><span class="info">٢٢ ذكرًا</span><span class="cta"><i data-ico="book"></i>ابدأ القراءة</span></span>
   </button>
  </div>
+ <section class="q-card emerald" aria-label="ورد القرآن">
+  <img src="./assets/quran.webp" width="1254" height="598" alt="">
+  <div class="q-details">
+   <h2>وِرد القرآن</h2>
+   <div class="q-progress"><span id="q-total"></span><div class="meter"><i id="q-fill"></i></div></div>
+   <button class="primary" id="q-open" data-act="qOpen">ابدأ القراءة</button>
+   <button class="q-link" data-act="qGoal"><i data-ico="edit"></i>تعديل الهدف</button>
+  </div>
+ </section>
  <section class="companion" aria-labelledby="partnerHeading">
    <span class="partner-icon" data-ico="friends"></span>
-   <div class="companion-info"><h2 id="partnerHeading">رفيق الذِّكر</h2><div id="companionText">تابعا أذكار اليوم معًا.</div></div>
+   <div class="companion-info"><h2 id="partnerHeading">رفيق الذِّكر</h2><div id="companionText">تابعا أوراد اليوم معًا.</div></div>
    <div id="statuses"></div><button class="invite" id="invite" data-act="partner"><i data-ico="add"></i>دعوة رفيق</button>
  </section>
  <footer><span class="flower"></span><span>﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾</span><span class="flower"></span></footer>
 </main>
+<main id="quran" class="emerald" hidden></main>
 <main id="reader" hidden></main>
 <main id="stats" hidden>
  <div class="stat-heading">
   <button class="back" data-act="home"><i data-ico="house"></i>الرئيسية</button>
-  <h1>سجلّ الأذكار</h1>
+  <h1>سجلّ الأوراد</h1>
   <button class="refresh" data-act="reloadStats" aria-label="تحديث السجل"><i data-ico="reload"></i>تحديث</button>
  </div>
  <div class="stats-bar">
@@ -53,13 +63,17 @@
    <button data-act="week" data-days="7" aria-pressed="true">آخر ٧ أيام</button>
    <button data-act="month" data-days="30" aria-pressed="false">آخر ٣٠ يومًا</button>
   </div>
-  <small>يتجدّد يوميًا بتوقيت القاهرة</small>
+  <div class="range" role="group" aria-label="نوع الورد">
+    <button data-act="azStats" aria-pressed="true">الأذكار</button>
+    <button data-act="qStats" aria-pressed="false">القرآن</button>
+  </div>
  </div>
  <section id="summary" aria-label="ملخص الفترة"></section>
  <div class="report">
   <div id="key"></div>
   <div id="grid"></div>
  </div>
+ <small class="zone">يتجدّد يوميًا بتوقيت القاهرة</small>
  <p id="statsNote" role="status"></p>
 </main>
 <div id="connection" role="status" hidden></div>

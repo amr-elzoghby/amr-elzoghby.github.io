@@ -1,0 +1,11 @@
+القرآن الكريم برواية حفص عن عاصم
+نص الآيات وعلامات الوقف من مشروع quran.ws، نُسّق للعرض على الهاتف دون تغيير كلمات الآيات.
+https://text.quran.ws/
+https://github.com/quran-ws/quran-text
+@quran.ws/text 0.1.0 • CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+العرض يجمع الآيات في صفحات بحسب فهرس حفص من quran-meta 7.1.0، وقد تختلف مواضع نهاية بعض الصفحات بين طبعات المصاحف.
+https://github.com/quran-center/quran-meta
+الخط من مجمع الملك فهد لطباعة المصحف الشريف
+KFGQPC HAFS Uthmanic Script 3.0
+توجد نصوص التراخيص في هذا المجلد في CC-BY-4.0.txt وmetadata-LICENSE.txt وfont-LICENSE.txt.

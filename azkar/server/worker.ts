@@ -1,10 +1,20 @@
 import {env} from "cloudflare:workers";
 import {today,totals,original,shift,phase,earned} from "../adhkar.js";
 
-
 type Counts={amRev:number;pmRev:number;morning:number; evening:number; tahlil:number; istighfar:number; completed:number};
 type Row = {id:string; partner:string|null; name:string; day:string; morning:number; evening:number; expires:number|null; since:string|null; paired:string|null};
 type Entry=Counts & {reader:string;date:string};
+type QuranRow={reader:string;date:string;start:number;pages:number;goal:number;usual:number;rev:number};
+function forDate(previous:QuranRow|undefined,date:string) {
+  if(previous?.date===date) {
+    const {start,pages,goal,usual,rev}=previous;
+    return {start,pages,goal,usual,rev};
+  }
+  const usual=previous?.usual??5;
+  return {start:previous?(previous.start-1+previous.pages)%604+1:1,pages:0,goal:usual,usual,rev:0};
+}
+const qPhase=(q?:QuranRow)=>!q?.pages?'waiting':q.pages>=q.goal?'done':'reading';
+const pageNumber=(v:number)=>Number.isInteger(v)&&v>=1&&v<=604;
 const empty=():Counts=>({amRev:0,pmRev:0,morning:0,evening:0,tahlil:0,istighfar:0,completed:0});
 const flags=(am:number,pm:number)=>(am===original?1:0)|(pm===original?2:0);
 function validDate(s:unknown): s is string {
@@ -55,7 +65,7 @@ async function POST(req:Request) {
   const archive=modern && data.history===true;
   const id=await digest('reader/'+data.key);
   const now=Date.now(), date=today();
-  if(!["read","sync","name","invite","cancel","join","unlink","rewind"].includes(op))return fail("invalid");
+  if(!["read","sync","name","invite","cancel","join","unlink","rewind","quran"].includes(op))return fail("invalid");
   if(op==="sync"){
     const cap=modern?totals:{morning:original,evening:original,istighfar:0,tahlil:0};
     const ok=(n:number,max:number)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -64,6 +74,29 @@ async function POST(req:Request) {
   }
   if((op==="invite"||op==="join")&&!valid(invitation))return fail("invalid");
   if((op==="name"||op==="join")&&(typeof name!=="string"||name.length>28||/[<>\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(name)))return fail("invalid");
+  if(op==="quran") {
+    if(!modern || day!==date)return fail("date",409);
+    const {action,rev,goal,permanent,start}=data;
+    if(!Number.isSafeInteger(rev)||rev<0)return fail("invalid");
+    const prev=await db.prepare("SELECT * FROM quran_days WHERE reader=? AND date<=? ORDER BY date DESC LIMIT 1")
+      .bind(id,date).first<QuranRow>();
+    const q=forDate(prev??undefined,date);
+    if(q.rev!==rev)return fail("changed",409);
+    if(action==="goal" && pageNumber(goal) && typeof permanent==="boolean"){
+      q.goal=goal;
+      if(permanent)q.usual=goal;
+    }else if(action==="start" && pageNumber(start) && q.pages===0)q.start=start;
+    else if(action==="add" && q.pages<q.goal && data.page===(q.start-1+q.pages)%604+1)q.pages++;
+    else if(action==="undo" && q.pages>0)q.pages--;
+    else if(action==="reset" && q.pages>0)q.pages=0;
+    else return fail(action==="add"?"changed":"invalid",action==="add"?409:400);
+    // A stale tab must not register the same page twice or replace a newer goal.
+    const result=await db.prepare(`INSERT INTO quran_days (reader,date,start,pages,goal,usual,rev)
+      VALUES (?,?,?,?,?,?,?) ON CONFLICT(reader,date) DO UPDATE SET
+      start=excluded.start,pages=excluded.pages,goal=excluded.goal,usual=excluded.usual,rev=excluded.rev
+      WHERE quran_days.rev=excluded.rev-1`).bind(id,date,q.start,q.pages,q.goal,q.usual,q.rev+1).run();
+    if(result.meta.changes!==1)return fail("changed",409);
+  }
   if(op==="rewind"){
     const {period,to,from,rev}=data;
     if(!modern || day!==date || (period!=="morning"&&period!=="evening")
@@ -132,7 +165,15 @@ async function POST(req:Request) {
     .bind(first,date,id,friend?.id||'',paired).all<Entry>();
   const records=new Map(rows.results.map(r=>[r.reader+r.date,r]));
   const current=record(owner,records,date);
-  const active=friend?{name:friend.name,...statuses(record(friend,records,date))}:null;
+  // Read the most recent earlier entry too, even after a long break.
+  const list=(await db.prepare(`SELECT * FROM quran_days WHERE reader=?1 AND
+      date BETWEEN COALESCE((SELECT MAX(date) FROM quran_days WHERE reader=?1 AND date<?2),?2) AND ?3
+      ORDER BY date DESC`).bind(id,first,date).all<QuranRow>()).results;
+  const quran=forDate(list[0],date);
+  const partnerDays=friend?(await db.prepare(`SELECT date,pages,goal FROM quran_days WHERE reader=? AND date BETWEEN ? AND ?`)
+    .bind(friend.id,paired>first?paired:first,date).all<QuranRow>()).results:[];
+  const partnerQ=(d:string)=>qPhase(partnerDays.find(r=>r.date===d));
+  const active=friend?{name:friend.name,quran:partnerQ(date),...statuses(record(friend,records,date))}:null;
   const shared={day:date,name:owner.name,expires:owner.expires&&owner.expires>now?owner.expires:null,friend:active};
   if(!modern){
     const short=(p:'morning'|'evening')=>phase(current,p)==='done'?original:Math.min(original-1,current[p]);
@@ -142,18 +183,20 @@ async function POST(req:Request) {
   const history=archive?Array.from({length:30},(_,i)=>{
     const d=shift(date,-i);
     const known=d>=(owner.since||date)||owner.day===d||records.has(id+d);
-    return {date:d,me:known?statuses(record(owner,records,d)):null,
-      friend:friend&&d>=paired?statuses(record(friend,records,d)):null};
+    const earlier=list.find(row=>row.date<=d);
+    const {pages,goal}=forDate(earlier,d);
+    return {date:d,quran:earlier||i===0?{pages,goal}:null,me:known?statuses(record(owner,records,d)):null,
+      friend:friend&&d>=paired?{...statuses(record(friend,records,d)),quran:partnerQ(d)}:null};
   }):undefined;
-  return respond({...shared,morning:current.morning,evening:current.evening,tahlil:current.tahlil,
+  return respond({...shared,quran,morning:current.morning,evening:current.evening,tahlil:current.tahlil,
     istighfar:current.istighfar,amRev:current.amRev,pmRev:current.pmRev,completed:current.completed,history});
 }
 
 export default {
- async fetch(req:Request) {
-   if(new URL(req.url).pathname!=='/api/wird')return new Response(null,{status:404});
-   if(req.method==='OPTIONS')return OPTIONS(req);
-   if(req.method==='POST')return POST(req);
-   return new Response(null,{status:405});
- }
+  async fetch(req: Request) {
+    if (new URL(req.url).pathname !== '/api/wird') return new Response(null,{status:404});
+    if (req.method === 'OPTIONS') return OPTIONS(req);
+    if (req.method === 'POST') return POST(req);
+    return new Response(null, {status:405});
+  }
 };

@@ -23,4 +23,13 @@ CREATE UNIQUE INDEX `readers_invitation_unique` ON `readers` (`invitation`);CREA
 --> statement-breakpoint
 ALTER TABLE `readers` ADD `since` text;--> statement-breakpoint
 ALTER TABLE `readers` ADD `paired` text;ALTER TABLE `daily` ADD `am_rev` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE `daily` ADD `pm_rev` integer DEFAULT 0 NOT NULL;
+ALTER TABLE `daily` ADD `pm_rev` integer DEFAULT 0 NOT NULL;CREATE TABLE `quran_days` (
+	`reader` text NOT NULL,
+	`date` text NOT NULL,
+	`start` integer NOT NULL,
+	`pages` integer NOT NULL,
+	`goal` integer NOT NULL,
+	`usual` integer NOT NULL,
+	`rev` integer NOT NULL,
+	PRIMARY KEY(`reader`, `date`)
+);

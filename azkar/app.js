@@ -1,6 +1,7 @@
-import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=2";
-import {icon,decorate} from "./icons.js?v=2";
-import {renderStats} from "./stats.js?v=2";
+import {quranReader,followingDay} from "./quran.js?v=3";
+import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=3";
+import {icon,decorate} from "./icons.js?v=3";
+import {renderStats} from "./stats.js?v=3";
 
 const $=selector=>document.querySelector(selector);
 const fmt=x=>Number(x).toLocaleString('ar-EG');
@@ -31,16 +32,18 @@ function loadAccount(access){
     delete data.previous;
   }
   data.offline=data.offline.filter(r=>r.day>=shift(today(),-29));
+  data.quran??=followingDay();
   return data;
 }
 let state=loadAccount(key),range=7,historyRows=[],undoing=false;
 const viewingStats=()=>!$('#stats').hidden;
-const drawStats=()=>renderStats(state,historyRows,range,failed);
+let qReport=false;
+const drawStats=()=>renderStats(state,historyRows,range,failed,qReport);
 function openStats(){
   if(modal.open)modal.close();
   dayCheck();
-  mode='';$('#home').hidden=true;$('#reader').hidden=true;$('#stats').hidden=false;
-  $('#statsBtn').setAttribute('aria-current','page');document.title='سجلّ الأذكار | سَكِينَة';
+  $('#quran').hidden=true;mode='';$('#home').hidden=true;$('#reader').hidden=true;$('#stats').hidden=false;
+  $('#statsBtn').setAttribute('aria-current','page');document.title='سجلّ الأوراد | سَكِينَة';
   drawStats();window.scrollTo(0,0);
   if(!state.registered){state.registered=true;state.dirty=true;store()}
   flush();
@@ -50,6 +53,13 @@ let size=read('size')||1;
 const modal=$('#dialog');
 const here=location.origin+location.pathname;
 const store=()=>write(key,state);
+const qReader=quranReader({state:()=>state,show,btn,toast,note,transact,flush,dayCheck,modal,read,write,
+  open(){
+    mode='';$('#home').hidden=true;$('#stats').hidden=true;$('#reader').hidden=true;
+    $('#statsBtn').removeAttribute('aria-current');$('#quran').hidden=false;
+    document.title='ورد القرآن | سَكِينَة';
+  }
+});
 function toast(msg) {
   clearTimeout(toastTimer);$('#toast').textContent=msg;$('#toast').hidden=false;
   toastTimer=setTimeout(()=>$('#toast').hidden=true,3400);
@@ -59,7 +69,7 @@ function note(msg,ok=false){
 }
 function status(){
   const el=$('#connection');
-  el.textContent=!local?'التخزين على هذا الجهاز غير متاح. احتفظ برابطك الشخصي.':failed?'الحفظ على الجهاز فقط الآن. ستعود المزامنة عند الاتصال.':'';
+  el.textContent=!local?'التخزين على هذا الجهاز غير متاح. احتفظ برابطك الشخصي.':failed?'المزامنة متوقفة. تُحفظ الأذكار على الجهاز، وتسجيل صفحات القرآن يحتاج إلى اتصال.':'';
   el.hidden=!el.textContent;
 }
 function dayCheck() {
@@ -69,8 +79,9 @@ function dayCheck() {
     state.offline.push(progress());
     state.offline=state.offline.filter(r=>r.day>=shift(day,-29));
   }
-  Object.assign(state,zero(),{day});
-  if(state.friend)state.friend={...state.friend,morning:'waiting',evening:'waiting'};
+  Object.assign(state,zero(),{day,quran:followingDay(state.quran)});
+  historyRows=[];
+  if(state.friend)state.friend={...state.friend,morning:'waiting',evening:'waiting',quran:'waiting'};
   store();
   if(viewingStats())paint();else home();
   toast('بدأ يوم جديد بتوقيت القاهرة.');return false;
@@ -84,21 +95,22 @@ function paint(){
     card.querySelector('.info').textContent=done?'تمّ ورد اليوم':count?`الذِّكر ${fmt(index+1)} من ${fmt(adhkar[period].length)}`:`${fmt(adhkar[period].length)} ذكرًا`;
     card.querySelector('.cta').innerHTML=done?icon('done')+'اكتمل الورد':count?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
   }
+  qReader.paint();
   const f=state.friend;
   $('#partnerHeading').textContent=f?f.name||'رفيقي':'رفيق الذِّكر';
-  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أذكار اليوم معًا.';
-  $('#statuses').innerHTML=f?['morning','evening'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':'moon')} ${p==='morning'?'الصباح':'المساء'}<b class="${f[p]}">${phases[f[p]]}</b></div>`).join(''):'';
+  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أوراد اليوم معًا.';
+  $('#statuses').innerHTML=f?['morning','evening','quran'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':p==='evening'?'moon':'book')} ${p==='morning'?'الصباح':p==='evening'?'المساء':'القرآن'}<b class="${f[p]}">${phases[f[p]]||phases.waiting}</b></div>`).join(''):'';
   $('#invite').innerHTML=f?icon('friends')+'إدارة':icon('add')+(state.inv&&state.expires>Date.now()?'رابط الدعوة':'دعوة رفيق');
   status();if(viewingStats())drawStats();
 }
 function home(){
   if(modal.open)modal.close();
-  $('#stats').hidden=true;$('#statsBtn').removeAttribute('aria-current');
+  $('#quran').hidden=true;$('#stats').hidden=true;$('#statsBtn').removeAttribute('aria-current');
   mode='';$('#home').hidden=false;$('#reader').hidden=true;$('#reader').innerHTML='';
-  document.title='سَكِينَة | أذكار الصباح والمساء';paint();window.scrollTo(0,0);
+  document.title='سَكِينَة | الأذكار وورد القرآن';paint();window.scrollTo(0,0);
 }
 function openReader(p){
-  $('#stats').hidden=true;$('#statsBtn').removeAttribute('aria-current');
+  $('#quran').hidden=true;$('#stats').hidden=true;$('#statsBtn').removeAttribute('aria-current');
   if(modal.open)modal.close();
   mode=p;$('#home').hidden=true;$('#reader').hidden=false;
   document.title=labels[p]+' | سَكِينَة';renderReader(true);
@@ -233,6 +245,7 @@ function merge(data){
   if(data.history)historyRows=data.history;
   if(data.day===state.day){
     mergeCounts(data);
+    if(data.quran && data.quran.rev>=state.quran.rev)state.quran=data.quran;
     state.dirty=Object.keys(totals).some(p=>state[p]>(data[p]||0));
   }
   failed=false;store();paint();
@@ -294,11 +307,11 @@ function linkField(value){
   return `<input dir="ltr" class="link-field" id="url" aria-label="الرابط" readonly value="${escape(value)}">${btn('copy','نسخ الرابط','copy')}`;
 }
 function invitation(){
-  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الوردين في سجلّ آخر ٣٠ يومًا من تاريخ الربط.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
+  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الأذكار وورد القرآن في سجلّ آخر ٣٠ يومًا من تاريخ الربط.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
 }
 async function partner(){
   if(state.friend){
-    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الوردين من يوم الربط فقط، دون تفاصيل العدّاد. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
+    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات أو موضع القراءة أو تفاصيل العدّاد. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
     return;
   }
   if(state.inv&&state.expires>Date.now())return invitation();
@@ -324,7 +337,7 @@ function fromLink(){
     if(inv===state.inv)return invitation();
     if(state.friend)return show('paired','لديك رفيق بالفعل',`<p>يمكنك متابعة شخص واحد فقط. يمكنك إدارة المتابعة الحالية من الصفحة الرئيسية.</p>${btn('close','حسنًا')}`);
     activeInv=inv;
-    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الصباح والمساء يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. لن تُشارك تفاصيل العدّاد.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
+    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الأذكار وورد القرآن يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. لن تُشارك تفاصيل العدّاد أو موضع القراءة أو عدد الصفحات.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
   }else if(valid(restore)){
     if(restore===key){toast('هذا حسابك الحالي');return}
     incomingKey=restore;
@@ -336,7 +349,9 @@ async function action(act){
   switch(act){
     case 'close':return modal.close();
     case 'home':return home();
-    case 'stats':return openStats();
+    case 'stats':qReport=!$('#quran').hidden;return openStats();
+    case 'qStats':case 'azStats':qReport=act==='qStats';drawStats();return;
+    default:if(act.startsWith('q'))return qReader.action(act);return;
     case 'week':case 'month':range=act==='week'?7:30;drawStats();return;
     case 'reloadStats':await flush();toast(failed?'تعذّر تحديث السجل':'تم تحديث السجل');return;
     case 'undo':case 'restart':case 'previous':return askCorrection(act);
@@ -360,7 +375,7 @@ async function action(act){
       catch{$('#url').select();note('حدّد الرابط وانسخه يدويًا.')}
       return;
     case 'share':
-      try{await navigator.share({title:'سَكِينَة',text:'شاركني متابعة أذكار الصباح والمساء',url:$('#url').value})}
+      try{await navigator.share({title:'سَكِينَة',text:'شاركني متابعة الأذكار وورد القرآن',url:$('#url').value})}
       catch(e){if(e.name!=='AbortError')note('استخدم نسخ الرابط للمشاركة.')}
       return;
     case 'cancel':
@@ -400,6 +415,7 @@ window.addEventListener('storage',e=>{
   const other=read(key);if(!other||other.day!==state.day)return;
   const prev=mode?state[mode]:0;
   mergeCounts(other);
+  if(other.quran && other.quran.rev>=state.quran.rev)state.quran=other.quran;
   state.name=other.name;state.friend=other.friend;state.inv=other.inv;state.expires=other.expires;
   if(!state.friend)historyRows=[];
   state.registered=state.registered||other.registered;

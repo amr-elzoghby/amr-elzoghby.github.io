@@ -1,4 +1,5 @@
 const shapes={
+ edit:'<path d="m16 4 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15l-1 5Z"/><path d="M13 20h8"/>',
  undo:'<path d="M21 19v-3a7 7 0 0 0-7-7H4m5-5L4 9l5 5"/>',
  stats:'<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8" stroke-linecap="round" stroke-width="2"/>',
  half:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/>',
