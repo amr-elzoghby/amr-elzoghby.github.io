@@ -6,6 +6,8 @@
 
 ابدأ «ورد القرآن» بخمس صفحات يوميًا. من «تعديل الهدف» اختر العدد وحدّد «اليوم فقط» أو «كل يوم». إذا قرأت خمس صفحات ورفعت هدفك إلى ثمانٍ، يظل ما قرأته محفوظًا وتتبقى ثلاث صفحات. يمكنك اختيار صفحة البداية قبل تسجيل أول صفحة. بعد كل صفحة اضغط «قرأت الصفحة» وسيُحفظ موضعك لليوم التالي. تسجيل الصفحات وتغيير العدد يحتاجان إلى اتصال بالإنترنت. يعرض تبويب القرآن في الإحصائيات ما قرأته وهدف كل يوم، ويرى رفيقك حالة الورد دون عدد الصفحات المقروءة أو موضع القراءة. بعد الربط، أي تعديل في الهدف من أحدكما يسري على كليكما. «اليوم فقط» يُبقي هدف كل منكما المعتاد للغد، و«كل يوم» يغيّر الهدف اليومي لكليكما بدءًا من اليوم. تظلّ القراءة والتراجع والإعادة منفصلة لكل شخص. يتوقف اشتراك التعديلات الجديدة عند إيقاف المتابعة. [مصادر المصحف والخطوط](quran/source.txt)
 
+يوم الجمعة بتوقيت القاهرة، يحلّ ورد سورة الكهف محلّ هدف الصفحات لكلا الرفيقين. يبدأ من الآية الأولى وينتهي عند الآية ١١٠. تظهر القراءة في سجلّ القرآن باسم السورة. يمكنك استكمالها من آخر صفحة خلال الجمعة، أو التراجع أو البدء من جديد. يوم السبت يعود هدفك المعتاد وتستأنف ختمتك من موضعها المحفوظ.
+
 من «دعوة رفيق» أرسل رابط الدعوة لشخص واحد. يعمل الرابط مرة واحدة خلال ٢٤ ساعة. تظهر لكل منكما حالة ورد الآخر بناءً على ضغطات العدّاد. رابط استعادة الحساب الموجود داخل «حسابي» خاص بك وحدك.
 
 من «الإحصائيات» اختَر آخر ٧ أيام أو ٣٠ يومًا. يعرض الجدول حالة الوردين لكل منكما بدءًا من الربط. تشير الشرطة إلى غياب البيانات. يمكنك التراجع عن ضغطة أو الرجوع للذكر السابق أو إعادة ورد اليوم من البداية. تحتاج هذه التصحيحات إلى اتصال بالإنترنت لتحديث السجل على أجهزتك.
@@ -19,4 +21,5 @@ GitHub Pages serves the static HTML, JS, CSS, and local artwork and fonts in thi
 To self-host, apply server/schema.sql to a fresh D1 database, bind it as DB, and deploy server/worker.ts as a Worker with access to the parent directory. Replace the allowed GitHub origin in that file and the hosted API URL in app.js for your own domain. Serve the static directory over HTTPS. The API also supports same-origin hosting at /api/wird.
 
 Only token digests are persisted on the server. A single SQL statement joins two readers and consumes the invitation. Taps merge by day and session revision. A correction advances the revision for just the affected session. UI fonts are distributed under the included SIL Open Font License files. The Quran font, text and pagination use the licenses included in the quran directory.
+
 

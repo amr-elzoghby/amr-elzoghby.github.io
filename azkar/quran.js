@@ -1,3 +1,4 @@
+import {readingFor,onlyKahf} from "./friday.js?v=5";
 import {icon} from './icons.js?v=3';
 const $=s=>document.querySelector(s);
 const fmt=n=>Number(n).toLocaleString('ar-EG');
@@ -21,9 +22,11 @@ async function getPage(page){
   if(data?.page!==page)throw Error('incomplete');
   return data;
 }
-function pageHTML({sections,juz,page}){
+function pageHTML({sections,juz,page,kahf}){
+  const first=sections[0].first;
+  const label=kahf?'الآيات '+fmt(first)+' إلى '+fmt(first+sections[0].verses.length-1):'سورة '+sections[0].name;
   const bismillah='بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
-  const header=`<div class="q-index"><span>سورة ${sections[0].name}</span><span>الصفحة ${fmt(page)}</span><span>الجزء ${fmt(juz)}</span></div>`;
+  const header=`<div class="q-index"><span>${label}</span><span>الصفحة ${fmt(page)}</span><span>الجزء ${fmt(juz)}</span></div>`;
   return header+sections.map(s=>{
     const heading=s.first===1?`<h2>سورة ${s.name}</h2>${s.id!==1&&s.id!==9?'<p class="basmala">'+bismillah+'</p>':''}`:'';
     const verses=s.verses.map(v=>v.replace(/ ۝([٠-٩]+)$/u,'<span class="end-ayah"> ۝$1</span>')).join(' ');
@@ -37,20 +40,25 @@ function fieldNumber(){
 export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,modal,read,write,open}){
   const root=$('#quran');
   let busy=false,stamp='',sequence=0,draft=null,size=read('qSize')||1;
-  const q=()=>state().quran;
+  const q=()=>readingFor(state());
   const signature=()=>[state().day,q().rev,q().start,q().pages,q().goal,q().usual].join('/');
   const editKey=()=>signature()+'/'+(state().friend?.goalScope||'');
   let lastGoal;
   function paint(){
     const data=q(),done=data.pages>=data.goal;
-    const shared=state().friend?.goalScope;
+    const shared=data.kahf?null:state().friend?.goalScope;
+    const title=data.kahf?'سورة الكهف':'وِرد القرآن';
+    $('.q-card').setAttribute('aria-label',title);
+    $('.q-details h2').textContent=title;
+    $('.q-details .q-link').hidden=Boolean(data.kahf);
+    $('.friday-label').hidden=!data.kahf;
     if(!busy&&!modal.open&&shared&&shared===lastGoal?.shared&&lastGoal.day===state().day&&lastGoal.goal!==data.goal){
       toast('تغيّر هدفكما اليوم إلى '+fmt(data.goal)+(data.goal>=3&&data.goal<=10?' صفحات':' صفحة'));
     }
     lastGoal={shared,day:state().day,goal:data.goal};
     $('#q-total').textContent=fraction(data);
     $('#q-fill').style.width=fill(data);
-    $('#q-open').innerHTML=done?icon('done')+'اكتمل الورد':data.pages||data.start!==1?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
+    $('#q-open').innerHTML=done?icon('done')+'اكتمل الورد':data.pages||(!data.kahf&&data.start!==1)?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
     if(!root.hidden&&signature()!==stamp)render();
   }
   async function render(){
@@ -68,18 +76,20 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
     const corrections=data.pages?`<div class="corrections">${btn('qUndo','تراجع عن صفحة','undo','minor')}${btn('qReset','إعادة ورد اليوم','reload','minor')}</div>`:'';
     root.innerHTML=`<div class="reader-top">
       <button class="back" data-act="home">${icon('house')} الرئيسية</button>
-      <h1 class="reading-label">${icon('book')}ورد القرآن</h1>
+      <h1 class="reading-label">${icon('book')}${data.kahf?'سورة الكهف':'ورد القرآن'}</h1>
       <div class="text-size">${done?'':'<button data-act="qSmall" aria-label="تصغير الخط">ع−</button><button data-act="qLarge" aria-label="تكبير الخط">ع+</button>'}</div>
     </div>
     <article class="reading-card">
-      <div class="reading-meta"><span class="q-ratio">${fraction(data)}</span>${btn('qGoal','تعديل الهدف','edit','q-link')}</div>
+      <div class="reading-meta"><span class="q-ratio">${fraction(data)}</span>${data.kahf?'<span>وِرد الجمعة</span>':btn('qGoal','تعديل الهدف','edit','q-link')}</div>
       <div class="meter"><i style="width:${fill(data)}"></i></div>
       ${done?`<div class="complete" role="status"><span class="seal">${icon('done')}</span>
-        <h2>اكتمل ورد القرآن اليوم</h2><p>تقبّل الله منك. موضع القراءة التالي هو الصفحة ${fmt(page)}.</p>
-        ${btn('qGoal',data.goal===604?'تعديل الهدف':'زيادة هدف اليوم','edit')}${btn('home','العودة للرئيسية','house','soft')}</div>`:
+        ${data.kahf?`<h2>أتممت سورة الكهف</h2><p>تقبّل الله منك. غدًا تتابع ختمتك من الصفحة ${fmt(pageOf(state().quran))}.</p>`:
+          `<h2>اكتمل ورد القرآن اليوم</h2><p>تقبّل الله منك. موضع القراءة التالي هو الصفحة ${fmt(page)}.</p>
+          ${btn('qGoal',data.goal===604?'تعديل الهدف':'زيادة هدف اليوم','edit')}`}
+        ${btn('home','العودة للرئيسية','house',data.kahf?'primary':'soft')}</div>`:
         `<div class="mushaf" aria-live="polite">جارٍ تحميل الصفحة…</div>
         <div class="controls" hidden><button class="count" data-act="qAdd">${markText(data)}</button>
-        ${data.pages?'':btn('qStart','تغيير صفحة البداية','resume','q-link')}</div>`}
+        ${data.kahf?'<span class="bookmark-note">موضع ختمتك محفوظ للسبت</span>':data.pages?'':btn('qStart','تغيير صفحة البداية','resume','q-link')}</div>`}
       ${corrections}
     </article>
     ${done?'':'<p class="q-credit">رواية حفص عن عاصم · <a href="./quran/source.txt" target="_blank" rel="noopener">مصدر النص والخط</a></p>'}`;
@@ -88,7 +98,7 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
     try{
       const current=await getPage(page);
       if(sequence!==requestId)return;
-      root.querySelector('.mushaf').innerHTML=pageHTML(current);
+      root.querySelector('.mushaf').innerHTML=pageHTML(data.kahf?onlyKahf(current):current);
       root.querySelector('.controls').hidden=false;
     }catch{
       if(sequence===requestId)root.querySelector('.mushaf').innerHTML='<p>تعذّر تحميل الصفحة. تحقّق من الاتصال.</p>'+btn('qRetry','إعادة المحاولة','reload');
@@ -122,7 +132,8 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
     if(!start){
       const refresh=()=>{
         const daily=$('input[name="scope"]:checked').value==='daily';
-        $('#q-hint').textContent=shared
+        const thursday=new Date(state().day+'T12:00:00Z').getUTCDay()===4;
+        $('#q-hint').textContent=thursday?(daily?'يُطبّق الهدف من اليوم. غدًا تقرأ سورة الكهف ويعود الهدف الجديد يوم السبت.':'غدًا ورد الجمعة سورة الكهف. يعود الهدف المعتاد يوم السبت.'):shared
           ?(daily?'يسري عليكما من اليوم ويستمر حتى يغيّره أحدكما.':'غدًا يعود كل منكما إلى هدفه المعتاد.')
           :daily?'يُطبّق من اليوم ويستمر حتى تغيّره.':'غدًا يعود هدفك المعتاد إلى '+fmt(data.usual)+(data.usual>=3&&data.usual<=10?' صفحات.':' صفحة.');
         document.querySelectorAll('.preset').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.act.slice(5)===fieldNumber())));
@@ -138,8 +149,8 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
     const data=q(),day=state().day,dialog=modal.open?$('#modal-title'):null;
     busy=true;root.setAttribute('aria-busy','true');
     try{
-      const result=await transact('quran',{day,rev:data.rev,action,...extra});
-      if(!result?.quran)throw Error('network');
+      const result=await transact(data.kahf?'kahf':'quran',{day,rev:data.rev,action,...extra});
+      if(!(data.kahf?result?.kahf:result?.quran))throw Error('network');
       if(dialog&&$('#modal-title')===dialog)modal.close();
       if(action==='goal')toast(extra.scope
         ?(extra.permanent?'تم حفظ الهدف اليومي لكما':'تم تعديل هدفكما لليوم فقط')
@@ -158,6 +169,7 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
   }
   async function action(act){
     if(!dayCheck()||busy)return;
+    if(q().kahf&&['qStart','qGoal','qSaveStart','qSaveGoal'].includes(act))return;
     if(act.startsWith('qPick')||act==='qMinus'||act==='qPlus'){
       const val=act.startsWith('qPick')?Number(act.slice(5)):(fieldNumber()||0)+(act==='qPlus'?1:-1);
       $('#q-number').value=fmt(Math.min(604,Math.max(1,val)));
@@ -177,6 +189,7 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
       case 'qUndo':return mutate('undo');
       case 'qReset':
         draft=signature();
+        if(q().kahf)return show('q-reset','إعادة سورة الكهف؟','<p>ستعود إلى أول آية من سورة الكهف. يبقى موضع ختمتك وسجلّ الأيام السابقة محفوظين.</p>'+btn('qConfirm','إعادة السورة','reload')+btn('close','إلغاء','','soft'));
         return show('q-reset','إعادة ورد القرآن؟',`<p>سيعود عدّاد القرآن إلى صفر، وتبدأ مجددًا من صفحة ${fmt(q().start)}. تظل الأذكار والأيام السابقة محفوظة.</p>${btn('qConfirm','إعادة ورد اليوم','reload')}${btn('close','إلغاء','','soft')}`);
       case 'qConfirm':return mutate('reset',{},draft);
       case 'qSmall':case 'qLarge':

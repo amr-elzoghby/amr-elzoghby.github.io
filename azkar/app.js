@@ -1,7 +1,8 @@
-import {quranReader,followingDay} from "./quran.js?v=4";
+import {isKahfDay} from "./friday.js?v=5";
+import {quranReader,followingDay} from "./quran.js?v=5";
 import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=3";
 import {icon,decorate} from "./icons.js?v=3";
-import {renderStats} from "./stats.js?v=3";
+import {renderStats} from "./stats.js?v=5";
 
 const $=selector=>document.querySelector(selector);
 const fmt=x=>Number(x).toLocaleString('ar-EG');
@@ -57,7 +58,7 @@ const qReader=quranReader({state:()=>state,show,btn,toast,note,transact,flush,da
   open(){
     mode='';$('#home').hidden=true;$('#stats').hidden=true;$('#reader').hidden=true;
     $('#statsBtn').removeAttribute('aria-current');$('#quran').hidden=false;
-    document.title='ورد القرآن | سَكِينَة';
+    document.title=(isKahfDay(state.day)?'سورة الكهف':'ورد القرآن')+' | سَكِينَة';
   }
 });
 function toast(msg) {
@@ -79,7 +80,7 @@ function dayCheck() {
     state.offline.push(progress());
     state.offline=state.offline.filter(r=>r.day>=shift(day,-29));
   }
-  Object.assign(state,zero(),{day,quran:followingDay(state.quran)});
+  Object.assign(state,zero(),{day,quran:followingDay(state.quran),kahf:null});
   historyRows=[];
   if(state.friend)state.friend={...state.friend,morning:'waiting',evening:'waiting',quran:'waiting'};
   store();
@@ -99,7 +100,7 @@ function paint(){
   const f=state.friend;
   $('#partnerHeading').textContent=f?f.name||'رفيقي':'رفيق الذِّكر';
   $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أوراد اليوم معًا.';
-  $('#statuses').innerHTML=f?['morning','evening','quran'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':p==='evening'?'moon':'book')} ${p==='morning'?'الصباح':p==='evening'?'المساء':'القرآن'}<b class="${f[p]}">${phases[f[p]]||phases.waiting}</b></div>`).join(''):'';
+  $('#statuses').innerHTML=f?['morning','evening','quran'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':p==='evening'?'moon':'book')} ${p==='morning'?'الصباح':p==='evening'?'المساء':isKahfDay(state.day)?'الكهف':'القرآن'}<b class="${f[p]}">${phases[f[p]]||phases.waiting}</b></div>`).join(''):'';
   $('#invite').innerHTML=f?icon('friends')+'إدارة':icon('add')+(state.inv&&state.expires>Date.now()?'رابط الدعوة':'دعوة رفيق');
   status();if(viewingStats())drawStats();
 }
@@ -246,6 +247,7 @@ function merge(data){
   if(data.day===state.day){
     mergeCounts(data);
     if(data.quran && data.quran.rev>=state.quran.rev)state.quran=data.quran;
+    if(data.kahf && data.kahf.rev>=(state.kahf?.rev??0))state.kahf=data.kahf;
     state.dirty=Object.keys(totals).some(p=>state[p]>(data[p]||0));
   }
   failed=false;store();paint();
@@ -307,11 +309,11 @@ function linkField(value){
   return `<input dir="ltr" class="link-field" id="url" aria-label="الرابط" readonly value="${escape(value)}">${btn('copy','نسخ الرابط','copy')}`;
 }
 function invitation(){
-  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الأذكار وورد القرآن في سجلّ آخر ٣٠ يومًا من تاريخ الربط. يمكن لأي منكما تعديل هدف صفحات القرآن لكليكما.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
+  show('invite','دعوة رفيق',`<p>أرسل هذا الرابط لشخص واحد. يعمل مرة واحدة خلال ٢٤ ساعة. عند قبول الدعوة يرتبط الحسابان تلقائيًا كل يوم، ويظهر لكل منكما اسم الآخر وحالة الأذكار وورد القرآن في سجلّ آخر ٣٠ يومًا من تاريخ الربط. يمكن لأي منكما تعديل هدف الصفحات لكليكما، وورد الجمعة سورة الكهف.</p>${linkField(here+'#join='+state.inv)}${navigator.share?btn('share','مشاركة الدعوة','share','soft'):''}${btn('cancel','إلغاء الدعوة','','danger')}`);
 }
 async function partner(){
   if(state.friend){
-    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات المقروءة أو موضع القراءة أو تفاصيل العدّاد. أي تعديل لهدف القرآن يسري على كليكما. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
+    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات المقروءة أو موضع القراءة أو تفاصيل العدّاد. أي تعديل لهدف القرآن يسري على كليكما. يوم الجمعة تقرآن سورة الكهف، وتستأنفان الختمة يوم السبت. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
     return;
   }
   if(state.inv&&state.expires>Date.now())return invitation();
@@ -337,7 +339,7 @@ function fromLink(){
     if(inv===state.inv)return invitation();
     if(state.friend)return show('paired','لديك رفيق بالفعل',`<p>يمكنك متابعة شخص واحد فقط. يمكنك إدارة المتابعة الحالية من الصفحة الرئيسية.</p>${btn('close','حسنًا')}`);
     activeInv=inv;
-    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الأذكار وورد القرآن يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. يمكن لكل منكما تعديل هدف صفحات القرآن لكليكما. يظلّ عدد الصفحات المقروءة وموضع القراءة وتفاصيل العدّاد خاصة بكل منكما.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
+    show('join','دعوة لمشاركة الورد',`<p>بعد قبول الدعوة، سيرى كل منكما اسم الآخر وحالة الأذكار وورد القرآن يوميًا في سجلّ آخر ٣٠ يومًا بدءًا من الربط. يمكن لكل منكما تعديل هدف الصفحات لكليكما، وورد الجمعة سورة الكهف. يظلّ عدد الصفحات المقروءة وموضع القراءة وتفاصيل العدّاد خاصة بكل منكما.</p>${nameField()}${btn('accept','قبول الدعوة','friends')}${btn('close','لاحقًا','','soft')}`);
   }else if(valid(restore)){
     if(restore===key){toast('هذا حسابك الحالي');return}
     incomingKey=restore;
@@ -416,6 +418,7 @@ window.addEventListener('storage',e=>{
   const prev=mode?state[mode]:0;
   mergeCounts(other);
   if(other.quran && other.quran.rev>=state.quran.rev)state.quran=other.quran;
+  if(other.kahf && other.kahf.rev>=(state.kahf?.rev??0))state.kahf=other.kahf;
   state.name=other.name;state.friend=other.friend;state.inv=other.inv;state.expires=other.expires;
   if(!state.friend)historyRows=[];
   state.registered=state.registered||other.registered;

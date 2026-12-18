@@ -1,3 +1,4 @@
+import {readingFor} from "./friday.js?v=5";
 import {icon} from './icons.js?v=3';
 import {shift,phase} from './adhkar.js?v=3';
 
@@ -26,7 +27,7 @@ export function daysFor(state,history,range) {
     const date=shift(state.day,-i);
     const known=items.get(date);
     const own=i===0?state:state.offline?.find(r=>r.day===date);
-    return {date,quran:i===0?state.quran:known?.quran,
+    return {date,quran:i===0?readingFor(state):known?.quran,
       me:own?union(known?.me,dailyStatus(own)):known?.me,
       friend:state.friend?(i===0?state.friend:known?.friend):null};
   });
@@ -34,15 +35,15 @@ export function daysFor(state,history,range) {
 function renderQuran(rows,side){
   const phase=q=>!q?'empty':q.pages>=q.goal?'done':q.pages?'reading':'waiting';
   const done=rows.filter(row=>phase(row.quran)==='done');
-  const total=rows.reduce((sum,row)=>sum+(row.quran?.pages||0),0);
+  const total=rows.reduce((sum,row)=>sum+(row.quran?.pages||0)+(row.quran?.regularPages||0),0);
   const jointly=done.filter(row=>row.friend?.quran==='done').length;
   document.querySelector('#summary').innerHTML=metric(total,'صفحات قرأتها')+metric(done.length,'أيام أتممتها')+
-    (side?metric(jointly,'أيام أتممناها معًا'):metric(rows.filter(r=>r.quran?.pages).length,'أيام قرأت فيها'));
+    (side?metric(jointly,'أيام أتممناها معًا'):metric(rows.filter(r=>r.quran?.pages||r.quran?.regularPages).length,'أيام قرأت فيها'));
   const lines=rows.map(({date,quran,friend},i)=>{
     const d=new Date(date+'T12:00:00Z');
     const title=i===0?'اليوم':i===1?'أمس':dayNames.format(d);
     return `<tr class="${i===0?'current-day':''}"><th scope="row"><b>${title}</b><time datetime="${date}">${dateNames.format(d)}</time></th>
-      <td>${quran?num(quran.pages)+' من '+num(quran.goal):'—'}</td><td>${mark(phase(quran))}</td>${side?'<td>'+mark(friend?.quran)+'</td>':''}</tr>`;
+      <td>${quran?.kahf?'<span class="kahf-stat">سورة الكهف</span>':''}${quran?num(quran.pages)+' من '+num(quran.goal):'—'}${quran?.regularPages?'<small class="early-pages">ومن الختمة '+num(quran.regularPages)+'</small>':''}</td><td>${mark(phase(quran))}</td>${side?'<td>'+mark(friend?.quran)+'</td>':''}</tr>`;
   }).join('');
   document.querySelector('#grid').innerHTML=`<table class="q-table" aria-label="سجل قراءة القرآن"><thead><tr><th scope="col">اليوم</th><th scope="col">صفحاتي</th><th scope="col">حالتي</th>${side?'<th scope="col"><bdi id="otherName"></bdi></th>':''}</tr></thead><tbody>${lines}</tbody></table>`;
 }

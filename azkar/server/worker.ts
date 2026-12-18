@@ -1,3 +1,4 @@
+import {isKahfDay,firstPage,kahfPages,kahfReading} from "../friday.js";
 import {env} from "cloudflare:workers";
 import {today,totals,original,shift,phase,earned} from "../adhkar.js";
 
@@ -5,6 +6,7 @@ import {today,totals,original,shift,phase,earned} from "../adhkar.js";
 type Counts={amRev:number;pmRev:number;morning:number; evening:number; tahlil:number; istighfar:number; completed:number};
 type Row = {id:string; partner:string|null; name:string; day:string; morning:number; evening:number; expires:number|null; since:string|null; paired:string|null};
 type Entry=Counts & {reader:string;date:string};
+type FridayRow={reader:string;date:string;pages:number;rev:number};
 type QuranRow={reader:string;date:string;start:number;pages:number;goal:number;usual:number;rev:number};
 function forDate(previous:QuranRow|undefined,date:string) {
   if(previous?.date===date) {
@@ -14,7 +16,7 @@ function forDate(previous:QuranRow|undefined,date:string) {
   const usual=previous?.usual??5;
   return {start:previous?(previous.start-1+previous.pages)%604+1:1,pages:0,goal:usual,usual,rev:0};
 }
-const qPhase=(q?:QuranRow)=>!q?.pages?'waiting':q.pages>=q.goal?'done':'reading';
+const qPhase=(q?:{pages:number;goal:number})=>!q?.pages?'waiting':q.pages>=q.goal?'done':'reading';
 const pageNumber=(v:number)=>Number.isInteger(v)&&v>=1&&v<=604;
 const empty=():Counts=>({amRev:0,pmRev:0,morning:0,evening:0,tahlil:0,istighfar:0,completed:0});
 const flags=(am:number,pm:number)=>(am===original?1:0)|(pm===original?2:0);
@@ -92,7 +94,7 @@ async function POST(req:Request) {
   const archive=modern && data.history===true;
   const id=await digest('reader/'+data.key);
   const now=Date.now(), date=today();
-  if(!["read","sync","name","invite","cancel","join","unlink","rewind","quran"].includes(op))return fail("invalid");
+  if(!["read","sync","name","invite","cancel","join","unlink","rewind","quran","kahf"].includes(op))return fail("invalid");
   if(op==="sync"){
     const cap=modern?totals:{morning:original,evening:original,istighfar:0,tahlil:0};
     const ok=(n:number,max:number)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -101,7 +103,27 @@ async function POST(req:Request) {
   }
   if((op==="invite"||op==="join")&&!valid(invitation))return fail("invalid");
   if((op==="name"||op==="join")&&(typeof name!=="string"||name.length>28||/[<>\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(name)))return fail("invalid");
+  // Friday has its own progress. Never advance the regular bookmark or
+  // change a pair's usual target when recording or undoing a page of Al-Kahf.
+  if(op==="kahf"){
+    if(!modern||day!==date||!isKahfDay(date))return fail("date",409);
+    const {action,rev,page}=data;
+    if(!Number.isSafeInteger(rev)||rev<0||rev>=2147483647)return fail("invalid");
+    const entry=await db.prepare("SELECT pages,rev FROM kahf_days WHERE reader=? AND date=?")
+      .bind(id,date).first<FridayRow>();
+    if(rev!==(entry?.rev??0))return fail("changed",409);
+    let pages=entry?.pages??0;
+    if(action==="add"&&pages<kahfPages&&page===firstPage+pages)pages++;
+    else if(action==="undo"&&pages>0)pages--;
+    else if(action==="reset"&&pages>0)pages=0;
+    else return fail("invalid");
+    const result=await db.prepare(`INSERT INTO kahf_days (reader,date,pages,rev) VALUES (?,?,?,?)
+      ON CONFLICT(reader,date) DO UPDATE SET pages=excluded.pages,rev=excluded.rev
+      WHERE kahf_days.rev=excluded.rev-1`).bind(id,date,pages,rev+1).run();
+    if(result.meta.changes!==1)return fail("changed",409);
+  }
   if(op==="quran") {
+    if(isKahfDay(date))return fail("changed",409);
     if(!modern || day!==date)return fail("date",409);
     const {action,rev,goal,permanent,start}=data;
     if(!Number.isSafeInteger(rev)||rev<0)return fail("invalid");
@@ -204,7 +226,12 @@ async function POST(req:Request) {
   const quran=forDate(list[0],date);
   const partnerDays=friend?(await db.prepare(`SELECT date,pages,goal FROM quran_days WHERE reader=? AND date BETWEEN ? AND ?`)
     .bind(friend.id,paired>first?paired:first,date).all<QuranRow>()).results:[];
-  const partnerQ=(d:string)=>qPhase(partnerDays.find(r=>r.date===d));
+  const fridays=archive||isKahfDay(date)?(await db.prepare(`SELECT reader,date,pages,rev FROM kahf_days
+    WHERE date BETWEEN ?1 AND ?2 AND (reader=?3 OR (reader=?4 AND date>=?5))`)
+    .bind(first,date,id,friend?.id||'',paired).all<FridayRow>()).results:[];
+  const friday=(reader:string,d:string)=>fridays.find(r=>r.reader===reader && r.date===d);
+  const kahf=isKahfDay(date)?kahfReading(friday(id,date),quran.pages):undefined;
+  const partnerQ=(d:string)=>qPhase(isKahfDay(d)?kahfReading(friday(friend?.id||'',d)):partnerDays.find(r=>r.date===d));
   const active=friend?{name:friend.name,goalScope:await goalScope(id,friend.id),quran:partnerQ(date),...statuses(record(friend,records,date))}:null;
   const shared={day:date,name:owner.name,expires:owner.expires&&owner.expires>now?owner.expires:null,friend:active};
   if(!modern){
@@ -217,10 +244,13 @@ async function POST(req:Request) {
     const known=d>=(owner.since||date)||owner.day===d||records.has(id+d);
     const earlier=list.find(row=>row.date<=d);
     const {pages,goal}=forDate(earlier,d);
-    return {date:d,quran:earlier||i===0?{pages,goal}:null,me:known?statuses(record(owner,records,d)):null,
+    const reading=isKahfDay(d)
+      ? (known||friday(id,d)?kahfReading(friday(id,d),pages):null)
+      : (earlier||i===0?{pages,goal}:null);
+    return {date:d,quran:reading,me:known?statuses(record(owner,records,d)):null,
       friend:friend&&d>=paired?{...statuses(record(friend,records,d)),quran:partnerQ(d)}:null};
   }):undefined;
-  return respond({...shared,quran,morning:current.morning,evening:current.evening,tahlil:current.tahlil,
+  return respond({...shared,quran,kahf,morning:current.morning,evening:current.evening,tahlil:current.tahlil,
     istighfar:current.istighfar,amRev:current.amRev,pmRev:current.pmRev,completed:current.completed,history});
 }
 
