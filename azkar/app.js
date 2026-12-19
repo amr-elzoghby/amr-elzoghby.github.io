@@ -496,5 +496,7 @@ setInterval(()=>{
   dayCheck();
   if(state.dirty||failed||state.offline.length||state.friend||state.inv||(!mode&&state.registered))flush();
 },15000);
-decorate();dayCheck();armClock();store();paint();fromLink();flush();
+decorate();dayCheck();armClock();store();paint();
+document.documentElement.classList.add('ready');
+fromLink();flush();
 

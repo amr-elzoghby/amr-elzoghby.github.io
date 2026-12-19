@@ -9,7 +9,7 @@ const cache=new Map();
 async function getPage(page){
   const part=Math.ceil(page/75);
   if(!cache.has(part)){
-    const res=await fetch(new URL('./quran/'+part+'.json',import.meta.url));
+    const res=await fetch(new URL('./quran/'+part+'.json',document.baseURI));
     if(!res.ok)throw Error('missing');
     const chunk=await res.json();
     cache.set(part,chunk);
