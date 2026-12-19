@@ -9,27 +9,44 @@ const dateNames=new Intl.DateTimeFormat('ar-EG',{day:'numeric',month:'short',tim
 const labels={done:'مكتمل',reading:'جزئي',waiting:'لم يبدأ',empty:'لا سجل'};
 const icons={done:'tick',reading:'half',waiting:'empty',empty:'dash'};
 function mark(code='empty',legend=false) {
+  if(code==='upcoming')return '<span class="upcoming" title="يبدأ مع العصر">مع العصر</span>';
   const label=labels[code];
   return `<span class="flag ${code}" role="img" aria-label="${label}" title="${label}">${icon(icons[code])}</span>${legend?label:''}`;
 }
 function metric(value, label) {
   return `<div class="metric"><strong>${num(value)}</strong><span>${label}</span></div>`;
 }
-const dailyStatus=item=>({morning:phase(item,'morning'),evening:phase(item,'evening')});
 const full=entry=>modes.every(p=>entry?.[p]==='done');
-function union(a,b) {
-  const ranks=['waiting','reading','done'];
-  return Object.fromEntries(modes.map(p=>[p,ranks[Math.max(ranks.indexOf(a?.[p]),ranks.indexOf(b[p]))]]));
-}
-export function daysFor(state,history,range) {
+export function daysFor(state,history,range,qReport=false) {
   const items=new Map(history.map(row=>[row.date,row]));
+  const anchor=qReport?state.day:state.azDay;
   return Array.from({length:range},(_,i)=>{
-    const date=shift(state.day,-i);
-    const known=items.get(date);
-    const own=i===0?state:state.offline?.find(r=>r.day===date);
-    return {date,quran:i===0?readingFor(state):known?.quran,
-      me:own?union(known?.me,dailyStatus(own)):known?.me,
+    const date=shift(anchor,-i), known=items.get(date);
+    if(qReport)return {date,quran:i===0?readingFor(state):known?.quran,
       friend:state.friend?(i===0?state.friend:known?.friend):null};
+    const me={...known?.me};
+    const friend=state.friend?{...known?.friend}:null;
+    // More than one session for a date can be waiting for a connection.
+    for(const saved of state.offline||[]){
+      if(saved.day!==date)continue;
+      for(const p of (saved.period?[saved.period]:modes)){
+        const status=phase({...saved,completed:saved.legacy||saved.completed},p);
+        if(!me[p]||status==='done'||(status==='reading'&&me[p]==='waiting'))me[p]=status;
+      }
+    }
+    if(date===state.azDay){
+      me.morning=phase(state,'morning');
+      if(friend)friend.morning=state.friend.morning;
+      if(date!==state.pmDay){
+        me.evening='upcoming';
+        if(friend)friend.evening='upcoming';
+      }
+    }
+    if(date===state.pmDay){
+      if(!i||state.evening||me.evening)me.evening=phase(state,'evening');
+      if(friend&&(!i||known?.friend))friend.evening=state.friend.evening;
+    }
+    return {date,me,friend};
   });
 }
 function renderQuran(rows,side){
@@ -49,7 +66,8 @@ function renderQuran(rows,side){
 }
 export function renderStats(state,history,range,failed,qReport=false){
   const side=state.friend;
-  const rows=daysFor(state,history,range);
+  const rows=daysFor(state,history,range,qReport);
+  document.querySelector('.zone').textContent=qReport?'يتجدّد ورد القرآن عند منتصف الليل بتوقيت القاهرة':'يبدأ الصباح مع الفجر والمساء مع العصر بتوقيت الجيزة. تُسجّل قراءة المساء بعد منتصف الليل في يوم بدايته.';
   document.querySelector('[data-act="qStats"]').setAttribute('aria-pressed',String(qReport));
   document.querySelector('[data-act="azStats"]').setAttribute('aria-pressed',String(!qReport));
   if(qReport)renderQuran(rows,side);
@@ -63,7 +81,7 @@ export function renderStats(state,history,range,failed,qReport=false){
   const cells=person=>modes.map(mode=>`<td>${mark(person?.[mode])}</td>`).join('');
   const trs=rows.map((row,i)=>{
     const d=new Date(row.date+'T12:00:00Z');
-    const title=i===0?'اليوم':i===1?'أمس':dayNames.format(d);
+    const title=i===0?(state.azDay===state.day?'اليوم':'الليلة'):row.date===shift(state.day,-1)?'أمس':dayNames.format(d);
     return `<tr class="${i===0?'current-day':''}"><th scope="row"><b>${title}</b><time datetime="${row.date}">${dateNames.format(d)}</time></th>${cells(row.me)}${side?cells(row.friend):''}</tr>`;
   }).join('');
   document.querySelector('#summary').innerHTML=summary;

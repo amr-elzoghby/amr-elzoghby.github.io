@@ -1,6 +1,7 @@
+import {schedule,counterDay} from "../schedule.js";
 import {isKahfDay,firstPage,kahfPages,kahfReading} from "../friday.js";
 import {env} from "cloudflare:workers";
-import {today,totals,original,shift,phase,earned} from "../adhkar.js";
+import {totals,original,shift,phase,earned} from "../adhkar.js";
 
 
 type Counts={amRev:number;pmRev:number;morning:number; evening:number; tahlil:number; istighfar:number; completed:number};
@@ -93,12 +94,21 @@ async function POST(req:Request) {
   const modern=data.version===2;
   const archive=modern && data.history===true;
   const id=await digest('reader/'+data.key);
-  const now=Date.now(), date=today();
+  const now=Date.now(), clock=schedule(new Date(now)),date=clock.day;
+  const timed=modern&&data.schedule===1;
+  const azDay=timed?clock.azDay:date,pmDay=timed?clock.pmDay:date;
   if(!["read","sync","name","invite","cancel","join","unlink","rewind","quran","kahf"].includes(op))return fail("invalid");
   if(op==="sync"){
     const cap=modern?totals:{morning:original,evening:original,istighfar:0,tahlil:0};
     const ok=(n:number,max:number)=>Number.isInteger(n)&&n>=0&&n<=max;
-    if(!ok(amRev,2147483647)||!ok(pmRev,2147483647)||!validDate(day)||day>date||day<shift(date,modern?-29:0)||!ok(morning,cap.morning)||!ok(evening,cap.evening)||!ok(istighfar,cap.istighfar)||!ok(tahlil,cap.tahlil))
+    // New clients flush one dated session at a time. An offline session may
+    // arrive later but cannot post taps to a session that is still in the future.
+    if(timed&&data.period!==undefined){
+      if(data.period!=="morning"&&data.period!=="evening")return fail("invalid");
+      if(day>counterDay(clock,data.period))return respond({error:"date",day:date},409);
+      if(data.period==="morning" ? evening!==0 : morning!==0||istighfar!==0||tahlil!==0)return fail("invalid");
+    }
+    if(!ok(amRev,2147483647)||!ok(pmRev,2147483647)||!validDate(day)||day>date||day<shift(azDay,modern?-29:0)||!ok(morning,cap.morning)||!ok(evening,cap.evening)||!ok(istighfar,cap.istighfar)||!ok(tahlil,cap.tahlil))
       return respond({error:"date",day:date},409);
   }
   if((op==="invite"||op==="join")&&!valid(invitation))return fail("invalid");
@@ -153,13 +163,13 @@ async function POST(req:Request) {
   }
   if(op==="rewind"){
     const {period,to,from,rev}=data;
-    if(!modern || day!==date || (period!=="morning"&&period!=="evening")
+    if(!modern || (timed?(period!==clock.period||day!==counterDay(clock,period)):day!==date) || (period!=="morning"&&period!=="evening")
        || ![to,from,rev].every(n=>Number.isSafeInteger(n)&&n>=0) || to>=from)return fail("invalid");
     // Compare-and-set prevents an old tab from undoing a newer correction.
     const sql=period==="morning"
       ? "UPDATE daily SET morning=?,am_rev=am_rev+1,completed=completed & 2 WHERE reader=? AND date=? AND am_rev=? AND morning=?"
       : "UPDATE daily SET evening=?,pm_rev=pm_rev+1,completed=completed & 1 WHERE reader=? AND date=? AND pm_rev=? AND evening=?";
-    const result=await db.prepare(sql).bind(to,id,date,rev,from).run();
+    const result=await db.prepare(sql).bind(to,id,day,rev,from).run();
     if(result.meta.changes!==1)return fail("changed",409);
   }
   if(op!=="read"&&op!=="rewind")await db.prepare("INSERT OR IGNORE INTO readers (id,since) VALUES (?,?)").bind(id,op==='sync'?day:date).run();
@@ -213,12 +223,15 @@ async function POST(req:Request) {
   }
   const owner=me, friend=people.find(x=>x.id===owner.partner&&x.partner===id);
   const first=archive?shift(date,-29):date;
+  const firstAdhkar=archive?shift(azDay,-29):pmDay;
   const paired=friend?[owner.paired||date,friend.paired||date].sort()[1]:date;
   const rows=await db.prepare(`SELECT reader,date,morning,evening,tahlil,istighfar,completed,am_rev AS amRev,pm_rev AS pmRev FROM daily
     WHERE date BETWEEN ?1 AND ?2 AND (reader=?3 OR (reader=?4 AND date>=?5))`)
-    .bind(first,date,id,friend?.id||'',paired).all<Entry>();
+    .bind(firstAdhkar,date,id,friend?.id||'',paired).all<Entry>();
   const records=new Map(rows.results.map(r=>[r.reader+r.date,r]));
-  const current=record(owner,records,date);
+  const current=record(owner,records,azDay);
+  const pm=pmDay===azDay?current:record(owner,records,pmDay);
+  const activeCounts={...current,evening:pm.evening,pmRev:pm.pmRev,completed:(current.completed&1)|(pm.completed&2)};
   // Read the most recent earlier entry too, even after a long break.
   const list=(await db.prepare(`SELECT * FROM quran_days WHERE reader=?1 AND
       date BETWEEN COALESCE((SELECT MAX(date) FROM quran_days WHERE reader=?1 AND date<?2),?2) AND ?3
@@ -232,14 +245,15 @@ async function POST(req:Request) {
   const friday=(reader:string,d:string)=>fridays.find(r=>r.reader===reader && r.date===d);
   const kahf=isKahfDay(date)?kahfReading(friday(id,date),quran.pages):undefined;
   const partnerQ=(d:string)=>qPhase(isKahfDay(d)?kahfReading(friday(friend?.id||'',d)):partnerDays.find(r=>r.date===d));
-  const active=friend?{name:friend.name,goalScope:await goalScope(id,friend.id),quran:partnerQ(date),...statuses(record(friend,records,date))}:null;
+  const active=friend?{name:friend.name,goalScope:await goalScope(id,friend.id),quran:partnerQ(date),morning:azDay>=paired?phase(record(friend,records,azDay),'morning'):'waiting',
+    evening:pmDay>=paired?phase(record(friend,records,pmDay),'evening'):'waiting'}:null;
   const shared={day:date,name:owner.name,expires:owner.expires&&owner.expires>now?owner.expires:null,friend:active};
   if(!modern){
     const short=(p:'morning'|'evening')=>phase(current,p)==='done'?original:Math.min(original-1,current[p]);
     return respond({...shared,morning:short("morning"),evening:short("evening"),previous:null});
   }
   // Never expose raw counters, identifiers or dates that precede the pairing.
-  const history=archive?Array.from({length:30},(_,i)=>{
+  const history=archive?Array.from({length:azDay===date?30:31},(_,i)=>{
     const d=shift(date,-i);
     const known=d>=(owner.since||date)||owner.day===d||records.has(id+d);
     const earlier=list.find(row=>row.date<=d);
@@ -250,8 +264,9 @@ async function POST(req:Request) {
     return {date:d,quran:reading,me:known?statuses(record(owner,records,d)):null,
       friend:friend&&d>=paired?{...statuses(record(friend,records,d)),quran:partnerQ(d)}:null};
   }):undefined;
-  return respond({...shared,quran,kahf,morning:current.morning,evening:current.evening,tahlil:current.tahlil,
-    istighfar:current.istighfar,amRev:current.amRev,pmRev:current.pmRev,completed:current.completed,history});
+  return respond({...shared,quran,kahf,azDay,pmDay,period:clock.period,
+    morning:activeCounts.morning,evening:activeCounts.evening,tahlil:activeCounts.tahlil,
+    istighfar:activeCounts.istighfar,amRev:activeCounts.amRev,pmRev:activeCounts.pmRev,completed:activeCounts.completed,history});
 }
 
 export default {

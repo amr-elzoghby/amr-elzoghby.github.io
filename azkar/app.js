@@ -1,8 +1,9 @@
+import {schedule,counterDay,counterSnapshot,rollCounters} from "./schedule.js?v=6";
 import {isKahfDay} from "./friday.js?v=5";
 import {quranReader,followingDay} from "./quran.js?v=5";
 import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=3";
 import {icon,decorate} from "./icons.js?v=3";
-import {renderStats} from "./stats.js?v=5";
+import {renderStats} from "./stats.js?v=6";
 
 const $=selector=>document.querySelector(selector);
 const fmt=x=>Number(x).toLocaleString('ar-EG');
@@ -32,7 +33,18 @@ function loadAccount(access){
     }
     delete data.previous;
   }
-  data.offline=data.offline.filter(r=>r.day>=shift(today(),-29));
+  const clock=schedule();
+  // Keep any unflushed taps from a calendar-based client under their old date.
+  if(!old.azDay){
+    if(data.dirty){
+      const {day,morning,evening,tahlil,istighfar,amRev,pmRev,completed:legacy}=data;
+      data.offline.push({day,morning,evening,tahlil,istighfar,amRev,pmRev,legacy});
+      data.dirty=false;
+    }
+    data.azDay=data.day;data.pmDay=data.day;data.period=clock.period;
+    rollCounters(data,clock);
+  }
+  data.offline=data.offline.filter(r=>r.day>=shift(clock.azDay,-29));
   data.quran??=followingDay();
   return data;
 }
@@ -73,34 +85,54 @@ function status(){
   el.textContent=!local?'التخزين على هذا الجهاز غير متاح. احتفظ برابطك الشخصي.':failed?'المزامنة متوقفة. تُحفظ الأذكار على الجهاز، وتسجيل صفحات القرآن يحتاج إلى اتصال.':'';
   el.hidden=!el.textContent;
 }
+const timeFormatter=new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'numeric',minute:'2-digit',hour12:true});
+const nextPrayer=clock=>clock.period==='morning'?'العصر':'الفجر';
+let wake;
+function armClock(clock=schedule()){
+  clearTimeout(wake);
+  wake=setTimeout(()=>{dayCheck();flush();armClock()},Math.max(250,clock.next-Date.now()+30));
+}
 function dayCheck() {
-  const day=today();
-  if(state.day===day)return true;
-  if(state.day<day&&(state.dirty||state.morning||state.evening)){
-    state.offline.push(progress());
-    state.offline=state.offline.filter(r=>r.day>=shift(day,-29));
+  const clock=schedule(),civil=state.day!==clock.day;
+  const boundary=rollCounters(state,clock);
+  if(!civil&&!boundary)return true;
+  if(civil){
+    Object.assign(state,{day:clock.day,quran:followingDay(state.quran),kahf:null});
+    if(state.friend)state.friend.quran='waiting';
   }
-  Object.assign(state,zero(),{day,quran:followingDay(state.quran),kahf:null});
-  historyRows=[];
-  if(state.friend)state.friend={...state.friend,morning:'waiting',evening:'waiting',quran:'waiting'};
+  const leave=(boundary&&Boolean(mode))||(civil&&!$('#quran').hidden);
+  if(civil&&screen.startsWith('q-')&&modal.open)modal.close();
+  if(boundary)armClock(clock);
   store();
-  if(viewingStats())paint();else home();
-  toast('بدأ يوم جديد بتوقيت القاهرة.');return false;
+  if(leave)home();else paint();
+  if(boundary&&$('#quran').hidden)toast('بدأ وقت '+labels[clock.period]+' في الجيزة');
+  else if(leave)toast('تجدّد ورد القرآن لليوم الجديد');
+  return !leave;
 }
 function paint(){
   $('#date').textContent=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Cairo'}).format(new Date());
   $('#date').dateTime=state.day;
   $('#accountName').textContent=state.name||'حسابي';
+  const clock=schedule(),next=timeFormatter.format(clock.next);
+  const timing=`<span>الجيزة</span><i></i>${labels[clock.period]} حتى ${nextPrayer(clock)} <bdi>${next}</bdi>`;
+  if($('#timing').innerHTML!==timing)$('#timing').innerHTML=timing;
   for(const period in labels){
     const card=$('.card.'+period), count=state[period], {index}=position(period,count), done=count===totals[period];
+    const active=period===state.period;
+    card.classList.toggle('outside',!active);
+    if(!active){
+      card.querySelector('.info').textContent='تبدأ مع '+nextPrayer(clock);
+      card.querySelector('.cta').innerHTML=icon('book')+'تصفّح فقط';
+      continue;
+    }
     card.querySelector('.info').textContent=done?'تمّ ورد اليوم':count?`الذِّكر ${fmt(index+1)} من ${fmt(adhkar[period].length)}`:`${fmt(adhkar[period].length)} ذكرًا`;
     card.querySelector('.cta').innerHTML=done?icon('done')+'اكتمل الورد':count?icon('resume')+'متابعة القراءة':icon('book')+'ابدأ القراءة';
   }
   qReader.paint();
   const f=state.friend;
   $('#partnerHeading').textContent=f?f.name||'رفيقي':'رفيق الذِّكر';
-  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أوراد اليوم معًا.';
-  $('#statuses').innerHTML=f?['morning','evening','quran'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':p==='evening'?'moon':'book')} ${p==='morning'?'الصباح':p==='evening'?'المساء':isKahfDay(state.day)?'الكهف':'القرآن'}<b class="${f[p]}">${phases[f[p]]||phases.waiting}</b></div>`).join(''):'';
+  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':state.azDay!==state.day?'المساء مستمر حتى الفجر':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أوراد اليوم معًا.';
+  $('#statuses').innerHTML=f?['morning','evening','quran'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':p==='evening'?'moon':'book')} ${p==='morning'?'الصباح':p==='evening'?'المساء':isKahfDay(state.day)?'الكهف':'القرآن'}<b class="${p==='evening'&&state.period==='morning'?'waiting':f[p]}">${p==='evening'&&state.period==='morning'?'مع العصر':phases[f[p]]||phases.waiting}</b></div>`).join(''):'';
   $('#invite').innerHTML=f?icon('friends')+'إدارة':icon('add')+(state.inv&&state.expires>Date.now()?'رابط الدعوة':'دعوة رفيق');
   status();if(viewingStats())drawStats();
 }
@@ -132,11 +164,26 @@ function optional(){
      <button data-act="${k}" class="soft" ${state[k]>=totals[k]?'disabled':''}>${icon('done')}<span id="${k}" aria-live="polite">${state[k]>=totals[k]?'تمّ الإتمام':'قرأتُ · المتبقّي '+fmt(totals[k]-state[k])}</span></button></div>`).join('')}
   </div>`;
 }
+function browseReader(reader){
+  const clock=schedule();
+  reader.className=mode;reader.style.setProperty('--size',size);
+  reader.innerHTML=`<div class="reader-top">
+    <button class="back" data-act="home">${icon('house')} الرئيسية</button>
+    <h1 class="reading-label">${labels[mode]}</h1>
+    <div class="text-size"><button data-act="smaller" aria-label="تصغير الخط">ع−</button><button data-act="larger" aria-label="تكبير الخط">ع+</button></div>
+   </div><article class="reading-card">
+    <p class="browse-note">للتصفّح فقط · يبدأ العدّ مع ${nextPrayer(clock)} <bdi>${timeFormatter.format(clock.next)}</bdi> بتوقيت الجيزة</p>
+    <div class="extra browse-list">${adhkar[mode].map(item=>`<div class="extra-item"><h4>${item.title} · ${repeats(item.times)}</h4>
+      <p>${item.bismillah?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ<br>':''}${item.text}</p><small>${item.ref}</small></div>`).join('')}</div>
+    ${btn('home','العودة للرئيسية','house','soft')}</article>`;
+  window.scrollTo(0,0);
+}
 function renderReader(reset=false){
   if(!mode)return;
   const n=state[mode],{item,index,left}=position(mode,n), reader=$('#reader');
+  if(mode!==state.period)return browseReader(reader);
   if(!reset&&item&&reader.dataset.item===mode+index&&$('#remain')){
-    $('#remain').textContent=fmt(left);$('.meter i').style.width=(index+1-left/item.times)/adhkar[mode].length*100+'%';
+    $('#remain').textContent=fmt(left);reader.querySelector('.meter i').style.width=(index+1-left/item.times)/adhkar[mode].length*100+'%';
     if(n&&!$('.corrections'))$('.controls').insertAdjacentHTML('afterend',options(index));
     return;
   }
@@ -168,14 +215,14 @@ function changed(){
   timer=setTimeout(flush,!mode||state[mode]===totals[mode]?0:400);
 }
 function countOnce(){
-  if(undoing||!mode||performance.now()<guard||!dayCheck()||state[mode]>=totals[mode])return;
+  if(undoing||!mode||mode!==state.period||performance.now()<guard||!dayCheck()||state[mode]>=totals[mode])return;
   const before=position(mode,state[mode]);
   state[mode]++;
   if(before.left===1)guard=performance.now()+390;
   changed();
 }
 function extraTap(k) {
-  if(undoing||mode!=='morning'||!dayCheck()||state.morning<totals.morning||state[k]>=totals[k])return;
+  if(undoing||mode!=='morning'||mode!==state.period||!dayCheck()||state.morning<totals.morning||state[k]>=totals[k])return;
   state[k]++;state.dirty=true;store();
   const el=$('#'+k);
   el.textContent=state[k]===totals[k]?'تمّ الإتمام':'قرأتُ · المتبقّي '+fmt(totals[k]-state[k]);
@@ -184,19 +231,19 @@ function extraTap(k) {
 }
 let correction;
 function askCorrection(act){
-  if(undoing||!mode||!dayCheck()||!state[mode])return;
+  if(undoing||!mode||mode!==state.period||!dayCheck()||!state[mode])return;
   const from=state[mode], {index}=position(mode,from);
   const to=act==='restart'?0:act==='undo'?from-1:
     adhkar[mode].slice(0,Math.max(0,index-1)).reduce((n,d)=>n+d.times,0);
-  correction={day:state.day,period:mode,rev:state[revisions[mode]],from,to};
+  correction={day:counterDay(state,mode),period:mode,rev:state[revisions[mode]],from,to};
   if(act==='undo'&&from<totals[mode]&&!(state.completed&bits[mode]))return applyCorrection();
   const title=act==='restart'?'إعادة '+labels[mode]+'؟':act==='undo'?'تراجع عن آخر ضغطة؟':'الرجوع للذِّكر السابق؟';
   const description=act==='restart'?'سيعود عدّاد هذا الورد إلى البداية.':act==='undo'?'سيُلغى آخر تكرار وحالة الإتمام.':'ستعود إلى بداية «'+position(mode,to).item.title+'» وتُلغى التكرارات من هناك.';
-  show('correct',title,`<p>${description} سيتحدّث سجلّ اليوم وحالة الورد عند رفيقك. لن يتغيّر وردك الآخر أو سجل الأيام السابقة.</p>${btn('confirmCorrection',act==='restart'?'إعادة الورد':act==='undo'?'تراجع عن الضغطة':'العودة للذِّكر','undo')}${btn('close','إلغاء','','soft')}`);
+  show('correct',title,`<p>${description} سيتحدّث سجلّ هذه الفترة وحالتها عند رفيقك. ستبقى بقية الأوراد محفوظة.</p>${btn('confirmCorrection',act==='restart'?'إعادة الورد':act==='undo'?'تراجع عن الضغطة':'العودة للذِّكر','undo')}${btn('close','إلغاء','','soft')}`);
 }
 async function applyCorrection(){
   const c=correction;
-  if(!c||undoing||!dayCheck()||c.day!==state.day||c.period!==mode)return;
+  if(!c||undoing||!dayCheck()||c.day!==counterDay(state,c.period)||c.period!==state.period||c.period!==mode)return;
   undoing=true;clearTimeout(timer);
   const panel=$('#reader');panel.setAttribute('aria-busy','true');
   try{
@@ -216,7 +263,7 @@ async function applyCorrection(){
 async function request(params,access=key){
   const control=new AbortController(), timeout=setTimeout(()=>control.abort(),10000);
   try {
-    const res=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...params,key:access,version:2,history:viewingStats()}),credentials:'omit',cache:'no-store',signal:control.signal,keepalive:true});
+    const res=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...params,key:access,version:2,schedule:1,history:viewingStats()}),credentials:'omit',cache:'no-store',signal:control.signal,keepalive:true});
     const data=await res.json();
     if(!res.ok||!data.day)throw new Error(data.error||'network');
     return data;
@@ -235,6 +282,8 @@ function mergeCounts(other){
   for(const k in additions)state[k]=Math.max(state[k],other[k]||0);
 }
 function merge(data){
+  dayCheck();
+  if(data.day!==state.day||data.azDay!==state.azDay||data.pmDay!==state.pmDay)return;
   const before=mode?state[mode]:0, prevExtras=state.istighfar+state.tahlil;
   if(!data.friend||!state.friend)historyRows=[];
   const wasPaired=Boolean(state.friend);
@@ -248,11 +297,12 @@ function merge(data){
     mergeCounts(data);
     if(data.quran && data.quran.rev>=state.quran.rev)state.quran=data.quran;
     if(data.kahf && data.kahf.rev>=(state.kahf?.rev??0))state.kahf=data.kahf;
-    state.dirty=Object.keys(totals).some(p=>state[p]>(data[p]||0));
+    state.dirty=state[state.period]>data[state.period]||
+      (state.period==='morning'&&Object.keys(additions).some(k=>state[k]>(data[k]||0)));
   }
   failed=false;store();paint();
-  if(mode&&state[mode]!==before)renderReader(true);
-  else if(mode==='morning'&&$('.extra')&&prevExtras!==state.istighfar+state.tahlil)$('.extra').outerHTML=optional();
+  if(mode&&mode===state.period&&state[mode]!==before)renderReader(true);
+  else if(mode===state.period&&mode==='morning'&&$('.extra')&&prevExtras!==state.istighfar+state.tahlil)$('.extra').outerHTML=optional();
   if(!wasPaired&&state.friend){
     if(modal.open&&['invite','inviting'].includes(screen))modal.close();
     if(!modal.open)toast('تم الربط مع رفيقك');
@@ -269,16 +319,16 @@ function transact(op,extra={}){
   pending=next.catch(()=>{});
   return next;
 }
-const progress=()=>({day:state.day,morning:state.morning,evening:state.evening,amRev:state.amRev,pmRev:state.pmRev,tahlil:state.tahlil,istighfar:state.istighfar,legacy:state.completed});
+const progress=()=>counterSnapshot(state);
 async function flush(){
   if(!state.registered&&!state.dirty&&!state.offline.length)return;
   const access=key;
   try {
     for(const rec of [...state.offline]){
       if(key!==access)return;
-      if(rec.day>=shift(state.day,-29))await transact('sync',rec);
+      if(rec.day>=shift(state.azDay,-29))await transact('sync',rec);
       if(key!==access)return;
-      state.offline=state.offline.filter(r=>r.day!==rec.day);store();
+      state.offline=state.offline.filter(r=>r!==rec);store();
     }
     if(state.dirty)await transact('sync',progress());
     else await transact('read');
@@ -288,7 +338,7 @@ async function flush(){
   }
 }
 function flushExit(){
-  if(state.dirty&&navigator.sendBeacon)navigator.sendBeacon(api,JSON.stringify({op:'sync',version:2,key,...progress()}));
+  if(state.dirty&&navigator.sendBeacon)navigator.sendBeacon(api,JSON.stringify({op:'sync',version:2,schedule:1,key,...progress()}));
 }
 function btn(act,label,ico,cls='primary') {
   return `<button class="${cls}" data-act="${act}">${ico?icon(ico):''}${label}</button>`;
@@ -302,7 +352,7 @@ function nameField(){
   return `<label for="name">اسمك عند رفيقك (اختياري)</label><input id="name" maxlength="28" autocomplete="given-name" placeholder="اكتب اسمك" value="${escape(state.name)}">`;
 }
 function profile(){
-  show('profile','حسابي',nameField()+btn('save','حفظ الاسم','done')+`<hr><p>يتجدّد الورد كل يوم بتوقيت القاهرة. يُحفظ موضعك تلقائيًا على هذا الجهاز.</p>
+  show('profile','حسابي',nameField()+btn('save','حفظ الاسم','done')+`<hr><p>يتجدّد عدّاد الصباح مع فجر الجيزة وعدّاد المساء مع العصر. يُسجّل المساء حتى الفجر باسم يوم بدايته. مواقيت الصلاة محسوبة بطريقة الهيئة المصرية العامة للمساحة. يتجدّد القرآن عند منتصف الليل. يُحفظ موضعك تلقائيًا على هذا الجهاز.</p>
   <details><summary>فتح حسابي على جهاز آخر</summary><p>احفظ رابطك الشخصي وافتحه على الجهاز الجديد. مَن يملك هذا الرابط يمكنه استخدام حسابك، فاحتفظ به لنفسك.</p>${btn('personal','عرض رابطي الشخصي','copy','soft')}</details>`);
 }
 function linkField(value){
@@ -414,7 +464,8 @@ window.addEventListener('hashchange',fromLink);
 window.addEventListener('storage',e=>{
   if(e.key===storage+'active'&&read('active')!==key)return location.reload();
   if(e.key!==storage+key)return;
-  const other=read(key);if(!other||other.day!==state.day)return;
+  dayCheck();
+  const other=read(key);if(!other||other.day!==state.day||other.azDay!==state.azDay||other.pmDay!==state.pmDay)return;
   const prev=mode?state[mode]:0;
   mergeCounts(other);
   if(other.quran && other.quran.rev>=state.quran.rev)state.quran=other.quran;
@@ -422,18 +473,19 @@ window.addEventListener('storage',e=>{
   state.name=other.name;state.friend=other.friend;state.inv=other.inv;state.expires=other.expires;
   if(!state.friend)historyRows=[];
   state.registered=state.registered||other.registered;
-  paint();if(mode&&state[mode]!==prev)renderReader(true);
+  paint();if(mode&&mode===state.period&&state[mode]!==prev)renderReader(true);
 });
-window.addEventListener('online',flush);
+window.addEventListener('online',()=>{dayCheck();flush()});
+window.addEventListener('pageshow',e=>{if(e.persisted){dayCheck();armClock();flush()}});
 window.addEventListener('pagehide',flushExit);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)flushExit();
-  else{dayCheck();flush()}
+  else{dayCheck();armClock();flush()}
 });
 setInterval(()=>{
   if(document.hidden)return;
   dayCheck();
   if(state.dirty||failed||state.offline.length||state.friend||state.inv||(!mode&&state.registered))flush();
 },15000);
-decorate();dayCheck();store();paint();fromLink();flush();
+decorate();dayCheck();armClock();store();paint();fromLink();flush();
 

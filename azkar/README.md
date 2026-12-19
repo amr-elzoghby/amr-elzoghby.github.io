@@ -2,7 +2,7 @@
 
 [افتح الموقع](https://amr-elzoghby.github.io/azkar/)
 
-اختَر الصباح أو المساء واضغط «قرأتُ» بعد كل تكرار. تضم القائمة ٢٣ ذكرًا في الصباح و٢٢ في المساء. تظهر المراجع داخل صفحات القراءة. يتوفر عدّادان اختياريان للتهليل والاستغفار بعد ورد الصباح. يُحفظ التقدّم محليًا ويُزامن عبر الإنترنت. يبدأ يوم جديد بتوقيت القاهرة.
+اختَر الصباح أو المساء واضغط «قرأتُ» بعد كل تكرار. تضم القائمة ٢٣ ذكرًا في الصباح و٢٢ في المساء. تظهر المراجع داخل صفحات القراءة. يتوفر عدّادان اختياريان للتهليل والاستغفار بعد ورد الصباح. يُحفظ التقدّم محليًا ويُزامن عبر الإنترنت. يبدأ عدّ الصباح مع الفجر وينتهي مع العصر، ويبدأ عدّ المساء مع العصر وينتهي مع الفجر التالي. تظل الأذكار الأخرى متاحة للتصفّح. تُسجّل أذكار المساء بعد منتصف الليل في يوم بدايتها. تُحسب المواقيت محليًا للرفيقين حسب مدينة الجيزة بالطريقة المصرية باستخدام Adhan JS 4.4.6، ويُرفق ترخيص MIT في vendor/adhan-LICENSE.txt. يتجدّد ورد القرآن وحده عند منتصف الليل بتوقيت القاهرة.
 
 ابدأ «ورد القرآن» بخمس صفحات يوميًا. من «تعديل الهدف» اختر العدد وحدّد «اليوم فقط» أو «كل يوم». إذا قرأت خمس صفحات ورفعت هدفك إلى ثمانٍ، يظل ما قرأته محفوظًا وتتبقى ثلاث صفحات. يمكنك اختيار صفحة البداية قبل تسجيل أول صفحة. بعد كل صفحة اضغط «قرأت الصفحة» وسيُحفظ موضعك لليوم التالي. تسجيل الصفحات وتغيير العدد يحتاجان إلى اتصال بالإنترنت. يعرض تبويب القرآن في الإحصائيات ما قرأته وهدف كل يوم، ويرى رفيقك حالة الورد دون عدد الصفحات المقروءة أو موضع القراءة. بعد الربط، أي تعديل في الهدف من أحدكما يسري على كليكما. «اليوم فقط» يُبقي هدف كل منكما المعتاد للغد، و«كل يوم» يغيّر الهدف اليومي لكليكما بدءًا من اليوم. تظلّ القراءة والتراجع والإعادة منفصلة لكل شخص. يتوقف اشتراك التعديلات الجديدة عند إيقاف المتابعة. [مصادر المصحف والخطوط](quran/source.txt)
 
@@ -21,5 +21,3 @@ GitHub Pages serves the static HTML, JS, CSS, and local artwork and fonts in thi
 To self-host, apply server/schema.sql to a fresh D1 database, bind it as DB, and deploy server/worker.ts as a Worker with access to the parent directory. Replace the allowed GitHub origin in that file and the hosted API URL in app.js for your own domain. Serve the static directory over HTTPS. The API also supports same-origin hosting at /api/wird.
 
 Only token digests are persisted on the server. A single SQL statement joins two readers and consumes the invitation. Taps merge by day and session revision. A correction advances the revision for just the affected session. UI fonts are distributed under the included SIL Open Font License files. The Quran font, text and pagination use the licenses included in the quran directory.
-
-

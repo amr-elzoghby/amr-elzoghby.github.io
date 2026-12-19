@@ -8,8 +8,8 @@
 <link href="./favicon.svg" rel="icon" type="image/svg+xml">
 <link rel="preload" href="./assets/amiri.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./assets/sans.woff2" as="font" type="font/woff2" crossorigin>
-<link href="./style.css?v=5" rel="stylesheet">
-<script type="module" src="./app.js?v=5"></script>
+<link href="./style.css?v=6" rel="stylesheet">
+<script type="module" src="./app.js?v=6"></script>
 </head>
 <body>
 <div class="pattern" aria-hidden="true"></div>
@@ -23,6 +23,7 @@
  <div class="intro">
   <h1><span class="flourish"></span>أوراد اليوم<span class="flourish"></span></h1>
   <div class="date"><i data-ico="calendar"></i><time id="date"></time></div>
+  <div id="timing" class="timing" aria-live="polite"></div>
  </div>
  <div class="cards">
   <button class="card morning" data-act="morning">
@@ -74,7 +75,7 @@
   <div id="key"></div>
   <div id="grid"></div>
  </div>
- <small class="zone">يتجدّد يوميًا بتوقيت القاهرة</small>
+ <small class="zone">تتجدّد أذكار الجيزة مع الفجر والعصر</small>
  <p id="statsNote" role="status"></p>
 </main>
 <div id="connection" role="status" hidden></div>
