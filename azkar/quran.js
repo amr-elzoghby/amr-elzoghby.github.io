@@ -1,14 +1,10 @@
-import {readingFor,onlyKahf} from "./friday.js?v=5";
+import {readingFor,onlyKahf} from "./friday.js?v=7";
 import {icon} from './icons.js?v=3';
 const $=s=>document.querySelector(s);
 const fmt=n=>Number(n).toLocaleString('ar-EG');
 const pageOf=q=>(q.start-1+q.pages)%604+1;
 const fraction=q=>`${fmt(q.pages)} من ${fmt(q.goal)} ${q.goal>=3&&q.goal<=10?'صفحات':'صفحة'}`;
 const fill=q=>Math.min(100,q.pages*100/q.goal)+'%';
-export function followingDay(q){
-  const usual=q?.usual??5;
-  return {pages:0,goal:usual,usual,start:q?pageOf(q):1,rev:0};
-}
 const cache=new Map();
 async function getPage(page){
   const part=Math.ceil(page/75);
@@ -83,13 +79,13 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
       <div class="reading-meta"><span class="q-ratio">${fraction(data)}</span>${data.kahf?'<span>وِرد الجمعة</span>':btn('qGoal','تعديل الهدف','edit','q-link')}</div>
       <div class="meter"><i style="width:${fill(data)}"></i></div>
       ${done?`<div class="complete" role="status"><span class="seal">${icon('done')}</span>
-        ${data.kahf?`<h2>أتممت سورة الكهف</h2><p>تقبّل الله منك. غدًا تتابع ختمتك من الصفحة ${fmt(pageOf(state().quran))}.</p>`:
+        ${data.kahf?`<h2>أتممت سورة الكهف</h2><p>تقبّل الله منك. مع فجر السبت تتابع ختمتك من الصفحة ${fmt(pageOf(state().quran))}.</p>`:
           `<h2>اكتمل ورد القرآن اليوم</h2><p>تقبّل الله منك. موضع القراءة التالي هو الصفحة ${fmt(page)}.</p>
           ${btn('qGoal',data.goal===604?'تعديل الهدف':'زيادة هدف اليوم','edit')}`}
         ${btn('home','العودة للرئيسية','house',data.kahf?'primary':'soft')}</div>`:
         `<div class="mushaf" aria-live="polite">جارٍ تحميل الصفحة…</div>
         <div class="controls" hidden><button class="count" data-act="qAdd">${markText(data)}</button>
-        ${data.kahf?'<span class="bookmark-note">موضع ختمتك محفوظ للسبت</span>':data.pages?'':btn('qStart','تغيير صفحة البداية','resume','q-link')}</div>`}
+        ${data.kahf?'<span class="bookmark-note">موضع ختمتك محفوظ لفجر السبت</span>':data.pages?'':btn('qStart','تغيير صفحة البداية','resume','q-link')}</div>`}
       ${corrections}
     </article>
     ${done?'':'<p class="q-credit">رواية حفص عن عاصم · <a href="./quran/source.txt" target="_blank" rel="noopener">مصدر النص والخط</a></p>'}`;
@@ -133,9 +129,9 @@ export function quranReader({state,show,btn,toast,note,transact,flush,dayCheck,m
       const refresh=()=>{
         const daily=$('input[name="scope"]:checked').value==='daily';
         const thursday=new Date(state().day+'T12:00:00Z').getUTCDay()===4;
-        $('#q-hint').textContent=thursday?(daily?'يُطبّق الهدف من اليوم. غدًا تقرأ سورة الكهف ويعود الهدف الجديد يوم السبت.':'غدًا ورد الجمعة سورة الكهف. يعود الهدف المعتاد يوم السبت.'):shared
-          ?(daily?'يسري عليكما من اليوم ويستمر حتى يغيّره أحدكما.':'غدًا يعود كل منكما إلى هدفه المعتاد.')
-          :daily?'يُطبّق من اليوم ويستمر حتى تغيّره.':'غدًا يعود هدفك المعتاد إلى '+fmt(data.usual)+(data.usual>=3&&data.usual<=10?' صفحات.':' صفحة.');
+        $('#q-hint').textContent=thursday?(daily?'يُطبّق الهدف من اليوم. تبدأ سورة الكهف مع فجر الجمعة ويعود الهدف الجديد مع فجر السبت.':'يستمر حتى فجر الجمعة، ثم يبدأ ورد سورة الكهف. يعود الهدف المعتاد مع فجر السبت.'):shared
+          ?(daily?'يسري عليكما من الآن ويتجدّد مع فجر الجيزة كل يوم.':'مع فجر الجيزة يعود كل منكما إلى هدفه المعتاد.')
+          :daily?'يُطبّق من الآن ويتجدّد مع فجر الجيزة كل يوم.':'مع فجر الجيزة يعود هدفك المعتاد إلى '+fmt(data.usual)+(data.usual>=3&&data.usual<=10?' صفحات.':' صفحة.');
         document.querySelectorAll('.preset').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.act.slice(5)===fieldNumber())));
       };
       $('.q-editor').addEventListener('input',refresh);refresh();

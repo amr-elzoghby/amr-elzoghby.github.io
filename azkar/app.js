@@ -1,9 +1,9 @@
-import {schedule,counterDay,counterSnapshot,rollCounters} from "./schedule.js?v=6";
-import {isKahfDay} from "./friday.js?v=5";
-import {quranReader,followingDay} from "./quran.js?v=5";
-import {adhkar,totals,position,today,original,bits,shift,additions} from "./adhkar.js?v=3";
+import {schedule,counterDay,counterSnapshot,rollCounters,followingDay} from "./schedule.js?v=7";
+import {isKahfDay} from "./friday.js?v=7";
+import {quranReader} from "./quran.js?v=7";
+import {adhkar,totals,position,original,bits,shift,additions} from "./adhkar.js?v=3";
 import {icon,decorate} from "./icons.js?v=3";
-import {renderStats} from "./stats.js?v=6";
+import {renderStats} from "./stats.js?v=7";
 
 const $=selector=>document.querySelector(selector);
 const fmt=x=>Number(x).toLocaleString('ar-EG');
@@ -24,7 +24,8 @@ const revisions={morning:'amRev',evening:'pmRev'};
 const zero=()=>({morning:0,evening:0,tahlil:0,istighfar:0,completed:0,amRev:0,pmRev:0,dirty:false});
 function loadAccount(access){
   const old=read(access)||{};
-  const data={...zero(),name:'',day:today(),offline:[],...old,version:2};
+  const clock=schedule();
+  const data={...zero(),name:'',day:clock.day,offline:[],...old,version:2};
   if(!old.version){
     data.completed=(old.morning===original?1:0)|(old.evening===original?2:0);
     if(old.previous?.day && old.previous.day<data.day && (old.previous.morning||old.previous.evening)) {
@@ -33,18 +34,27 @@ function loadAccount(access){
     }
     delete data.previous;
   }
-  const clock=schedule();
   // Keep any unflushed taps from a calendar-based client under their old date.
-  if(!old.azDay){
+  // v6 stored the civil date in day and the Fajr date in azDay.
+  // Only an old pre-dawn Quran snapshot needs a fresh read from the server.
+  if(old.azDay){
+    if(old.day!==old.azDay){
+      data.quran=followingDay();data.kahf=null;
+      if(data.friend)data.friend.quran='waiting';
+    }
+    data.day=old.azDay;
+    delete data.azDay;
+  }
+  if(!old.pmDay){
     if(data.dirty){
       const {day,morning,evening,tahlil,istighfar,amRev,pmRev,completed:legacy}=data;
       data.offline.push({day,morning,evening,tahlil,istighfar,amRev,pmRev,legacy});
       data.dirty=false;
     }
-    data.azDay=data.day;data.pmDay=data.day;data.period=clock.period;
+    data.pmDay=data.day;data.period=clock.period;
     rollCounters(data,clock);
   }
-  data.offline=data.offline.filter(r=>r.day>=shift(clock.azDay,-29));
+  data.offline=data.offline.filter(r=>r.day>=shift(clock.day,-29));
   data.quran??=followingDay();
   return data;
 }
@@ -93,25 +103,24 @@ function armClock(clock=schedule()){
   wake=setTimeout(()=>{dayCheck();flush();armClock()},Math.max(250,clock.next-Date.now()+30));
 }
 function dayCheck() {
-  const clock=schedule(),civil=state.day!==clock.day;
+  const clock=schedule(),fajr=state.day!==clock.day;
+  const civil=state.calendarDay!==clock.calendarDay;
+  state.calendarDay=clock.calendarDay;
   const boundary=rollCounters(state,clock);
   if(!civil&&!boundary)return true;
-  if(civil){
-    Object.assign(state,{day:clock.day,quran:followingDay(state.quran),kahf:null});
-    if(state.friend)state.friend.quran='waiting';
-  }
-  const leave=(boundary&&Boolean(mode))||(civil&&!$('#quran').hidden);
-  if(civil&&screen.startsWith('q-')&&modal.open)modal.close();
+  const editing=fajr&&screen.startsWith('q-')&&modal.open;
+  const leave=(boundary&&Boolean(mode))||(fajr&&!$('#quran').hidden);
+  if(editing)modal.close();
   if(boundary)armClock(clock);
   store();
   if(leave)home();else paint();
-  if(boundary&&$('#quran').hidden)toast('بدأ وقت '+labels[clock.period]+' في الجيزة');
-  else if(leave)toast('تجدّد ورد القرآن لليوم الجديد');
-  return !leave;
+  if(fajr&&(leave||editing))toast(isKahfDay(state.day)?'بدأ ورد سورة الكهف مع فجر الجمعة':'تجدّد ورد القرآن وأذكار الصباح مع الفجر');
+  else if(boundary&&$('#quran').hidden)toast('بدأ وقت '+labels[clock.period]+' في الجيزة');
+  return !leave&&!editing;
 }
 function paint(){
   $('#date').textContent=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Cairo'}).format(new Date());
-  $('#date').dateTime=state.day;
+  $('#date').dateTime=state.calendarDay;
   $('#accountName').textContent=state.name||'حسابي';
   const clock=schedule(),next=timeFormatter.format(clock.next);
   const timing=`<span>الجيزة</span><i></i>${labels[clock.period]} حتى ${nextPrayer(clock)} <bdi>${next}</bdi>`;
@@ -131,7 +140,7 @@ function paint(){
   qReader.paint();
   const f=state.friend;
   $('#partnerHeading').textContent=f?f.name||'رفيقي':'رفيق الذِّكر';
-  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':state.azDay!==state.day?'المساء مستمر حتى الفجر':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أوراد اليوم معًا.';
+  $('#companionText').textContent=f?(failed?'آخر حالة محفوظة':state.day!==state.calendarDay?'ورد الليلة مستمر حتى الفجر':'ورد رفيقك اليوم'):state.inv&&state.expires>Date.now()?'بانتظار قبول الدعوة':'تابعا أوراد اليوم معًا.';
   $('#statuses').innerHTML=f?['morning','evening','quran'].map(p=>`<div class="status ${p}">${icon(p==='morning'?'sun':p==='evening'?'moon':'book')} ${p==='morning'?'الصباح':p==='evening'?'المساء':isKahfDay(state.day)?'الكهف':'القرآن'}<b class="${p==='evening'&&state.period==='morning'?'waiting':f[p]}">${p==='evening'&&state.period==='morning'?'مع العصر':phases[f[p]]||phases.waiting}</b></div>`).join(''):'';
   $('#invite').innerHTML=f?icon('friends')+'إدارة':icon('add')+(state.inv&&state.expires>Date.now()?'رابط الدعوة':'دعوة رفيق');
   status();if(viewingStats())drawStats();
@@ -283,7 +292,7 @@ function mergeCounts(other){
 }
 function merge(data){
   dayCheck();
-  if(data.day!==state.day||data.azDay!==state.azDay||data.pmDay!==state.pmDay)return;
+  if(data.day!==state.day||data.pmDay!==state.pmDay)return;
   const before=mode?state[mode]:0, prevExtras=state.istighfar+state.tahlil;
   if(!data.friend||!state.friend)historyRows=[];
   const wasPaired=Boolean(state.friend);
@@ -326,7 +335,7 @@ async function flush(){
   try {
     for(const rec of [...state.offline]){
       if(key!==access)return;
-      if(rec.day>=shift(state.azDay,-29))await transact('sync',rec);
+      if(rec.day>=shift(state.day,-29))await transact('sync',rec);
       if(key!==access)return;
       state.offline=state.offline.filter(r=>r!==rec);store();
     }
@@ -352,7 +361,7 @@ function nameField(){
   return `<label for="name">اسمك عند رفيقك (اختياري)</label><input id="name" maxlength="28" autocomplete="given-name" placeholder="اكتب اسمك" value="${escape(state.name)}">`;
 }
 function profile(){
-  show('profile','حسابي',nameField()+btn('save','حفظ الاسم','done')+`<hr><p>يتجدّد عدّاد الصباح مع فجر الجيزة وعدّاد المساء مع العصر. يُسجّل المساء حتى الفجر باسم يوم بدايته. مواقيت الصلاة محسوبة بطريقة الهيئة المصرية العامة للمساحة. يتجدّد القرآن عند منتصف الليل. يُحفظ موضعك تلقائيًا على هذا الجهاز.</p>
+  show('profile','حسابي',nameField()+btn('save','حفظ الاسم','done')+`<hr><p>يتجدّد ورد القرآن وأذكار الصباح مع فجر الجيزة، وأذكار المساء مع العصر. تُسجّل القراءة بعد منتصف الليل مع اليوم السابق حتى الفجر. مواقيت الصلاة محسوبة بطريقة الهيئة المصرية العامة للمساحة. يُحفظ موضعك تلقائيًا على هذا الجهاز.</p>
   <details><summary>فتح حسابي على جهاز آخر</summary><p>احفظ رابطك الشخصي وافتحه على الجهاز الجديد. مَن يملك هذا الرابط يمكنه استخدام حسابك، فاحتفظ به لنفسك.</p>${btn('personal','عرض رابطي الشخصي','copy','soft')}</details>`);
 }
 function linkField(value){
@@ -363,7 +372,7 @@ function invitation(){
 }
 async function partner(){
   if(state.friend){
-    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات المقروءة أو موضع القراءة أو تفاصيل العدّاد. أي تعديل لهدف القرآن يسري على كليكما. يوم الجمعة تقرآن سورة الكهف، وتستأنفان الختمة يوم السبت. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
+    show('partner','رفيق الذِّكر',`<p>أنت مرتبط مع <b>${escape(state.friend.name||'رفيقك')}</b>. تتجدّد المتابعة يوميًا دون دعوة أخرى. يعرض السجل حالة الأذكار وورد القرآن من يوم الربط فقط، دون عدد الصفحات المقروءة أو موضع القراءة أو تفاصيل العدّاد. أي تعديل لهدف القرآن يسري على كليكما. يتجدّد الورد مع فجر الجيزة. تقرآن سورة الكهف من فجر الجمعة إلى فجر السبت، ثم تستأنفان الختمة. يمكنك إيقاف المتابعة بينكما في أي وقت.</p>${btn('stats','عرض الإحصائيات','stats')}${btn('refresh','تحديث الحالة','friends','soft')}${btn('askUnlink','إيقاف المتابعة','','danger')}`);
     return;
   }
   if(state.inv&&state.expires>Date.now())return invitation();
@@ -465,7 +474,7 @@ window.addEventListener('storage',e=>{
   if(e.key===storage+'active'&&read('active')!==key)return location.reload();
   if(e.key!==storage+key)return;
   dayCheck();
-  const other=read(key);if(!other||other.day!==state.day||other.azDay!==state.azDay||other.pmDay!==state.pmDay)return;
+  const other=read(key);if(!other||other.day!==state.day||other.azDay||other.pmDay!==state.pmDay)return;
   const prev=mode?state[mode]:0;
   mergeCounts(other);
   if(other.quran && other.quran.rev>=state.quran.rev)state.quran=other.quran;

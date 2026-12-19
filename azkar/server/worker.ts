@@ -96,7 +96,7 @@ async function POST(req:Request) {
   const id=await digest('reader/'+data.key);
   const now=Date.now(), clock=schedule(new Date(now)),date=clock.day;
   const timed=modern&&data.schedule===1;
-  const azDay=timed?clock.azDay:date,pmDay=timed?clock.pmDay:date;
+  const pmDay=timed?clock.pmDay:date;
   if(!["read","sync","name","invite","cancel","join","unlink","rewind","quran","kahf"].includes(op))return fail("invalid");
   if(op==="sync"){
     const cap=modern?totals:{morning:original,evening:original,istighfar:0,tahlil:0};
@@ -108,7 +108,7 @@ async function POST(req:Request) {
       if(day>counterDay(clock,data.period))return respond({error:"date",day:date},409);
       if(data.period==="morning" ? evening!==0 : morning!==0||istighfar!==0||tahlil!==0)return fail("invalid");
     }
-    if(!ok(amRev,2147483647)||!ok(pmRev,2147483647)||!validDate(day)||day>date||day<shift(azDay,modern?-29:0)||!ok(morning,cap.morning)||!ok(evening,cap.evening)||!ok(istighfar,cap.istighfar)||!ok(tahlil,cap.tahlil))
+    if(!ok(amRev,2147483647)||!ok(pmRev,2147483647)||!validDate(day)||day>date||day<shift(date,modern?-29:0)||!ok(morning,cap.morning)||!ok(evening,cap.evening)||!ok(istighfar,cap.istighfar)||!ok(tahlil,cap.tahlil))
       return respond({error:"date",day:date},409);
   }
   if((op==="invite"||op==="join")&&!valid(invitation))return fail("invalid");
@@ -223,14 +223,14 @@ async function POST(req:Request) {
   }
   const owner=me, friend=people.find(x=>x.id===owner.partner&&x.partner===id);
   const first=archive?shift(date,-29):date;
-  const firstAdhkar=archive?shift(azDay,-29):pmDay;
+  const firstAdhkar=archive?first:pmDay;
   const paired=friend?[owner.paired||date,friend.paired||date].sort()[1]:date;
   const rows=await db.prepare(`SELECT reader,date,morning,evening,tahlil,istighfar,completed,am_rev AS amRev,pm_rev AS pmRev FROM daily
     WHERE date BETWEEN ?1 AND ?2 AND (reader=?3 OR (reader=?4 AND date>=?5))`)
     .bind(firstAdhkar,date,id,friend?.id||'',paired).all<Entry>();
   const records=new Map(rows.results.map(r=>[r.reader+r.date,r]));
-  const current=record(owner,records,azDay);
-  const pm=pmDay===azDay?current:record(owner,records,pmDay);
+  const current=record(owner,records,date);
+  const pm=pmDay===date?current:record(owner,records,pmDay);
   const activeCounts={...current,evening:pm.evening,pmRev:pm.pmRev,completed:(current.completed&1)|(pm.completed&2)};
   // Read the most recent earlier entry too, even after a long break.
   const list=(await db.prepare(`SELECT * FROM quran_days WHERE reader=?1 AND
@@ -245,7 +245,7 @@ async function POST(req:Request) {
   const friday=(reader:string,d:string)=>fridays.find(r=>r.reader===reader && r.date===d);
   const kahf=isKahfDay(date)?kahfReading(friday(id,date),quran.pages):undefined;
   const partnerQ=(d:string)=>qPhase(isKahfDay(d)?kahfReading(friday(friend?.id||'',d)):partnerDays.find(r=>r.date===d));
-  const active=friend?{name:friend.name,goalScope:await goalScope(id,friend.id),quran:partnerQ(date),morning:azDay>=paired?phase(record(friend,records,azDay),'morning'):'waiting',
+  const active=friend?{name:friend.name,goalScope:await goalScope(id,friend.id),quran:partnerQ(date),morning:date>=paired?phase(record(friend,records,date),'morning'):'waiting',
     evening:pmDay>=paired?phase(record(friend,records,pmDay),'evening'):'waiting'}:null;
   const shared={day:date,name:owner.name,expires:owner.expires&&owner.expires>now?owner.expires:null,friend:active};
   if(!modern){
@@ -253,7 +253,7 @@ async function POST(req:Request) {
     return respond({...shared,morning:short("morning"),evening:short("evening"),previous:null});
   }
   // Never expose raw counters, identifiers or dates that precede the pairing.
-  const history=archive?Array.from({length:azDay===date?30:31},(_,i)=>{
+  const history=archive?Array.from({length:30},(_,i)=>{
     const d=shift(date,-i);
     const known=d>=(owner.since||date)||owner.day===d||records.has(id+d);
     const earlier=list.find(row=>row.date<=d);
@@ -264,7 +264,7 @@ async function POST(req:Request) {
     return {date:d,quran:reading,me:known?statuses(record(owner,records,d)):null,
       friend:friend&&d>=paired?{...statuses(record(friend,records,d)),quran:partnerQ(d)}:null};
   }):undefined;
-  return respond({...shared,quran,kahf,azDay,pmDay,period:clock.period,
+  return respond({...shared,quran,kahf,azDay:date,pmDay,period:clock.period,
     morning:activeCounts.morning,evening:activeCounts.evening,tahlil:activeCounts.tahlil,
     istighfar:activeCounts.istighfar,amRev:activeCounts.amRev,pmRev:activeCounts.pmRev,completed:activeCounts.completed,history});
 }

@@ -1,4 +1,4 @@
-import {readingFor} from "./friday.js?v=5";
+import {readingFor} from "./friday.js?v=7";
 import {icon} from './icons.js?v=3';
 import {shift,phase} from './adhkar.js?v=3';
 
@@ -19,7 +19,7 @@ function metric(value, label) {
 const full=entry=>modes.every(p=>entry?.[p]==='done');
 export function daysFor(state,history,range,qReport=false) {
   const items=new Map(history.map(row=>[row.date,row]));
-  const anchor=qReport?state.day:state.azDay;
+  const anchor=state.day;
   return Array.from({length:range},(_,i)=>{
     const date=shift(anchor,-i), known=items.get(date);
     if(qReport)return {date,quran:i===0?readingFor(state):known?.quran,
@@ -34,7 +34,7 @@ export function daysFor(state,history,range,qReport=false) {
         if(!me[p]||status==='done'||(status==='reading'&&me[p]==='waiting'))me[p]=status;
       }
     }
-    if(date===state.azDay){
+    if(date===state.day){
       me.morning=phase(state,'morning');
       if(friend)friend.morning=state.friend.morning;
       if(date!==state.pmDay){
@@ -49,7 +49,11 @@ export function daysFor(state,history,range,qReport=false) {
     return {date,me,friend};
   });
 }
-function renderQuran(rows,side){
+function dayLabel(rowDate,calendarDay,first){
+  if(first)return rowDate===calendarDay?'اليوم':'الليلة';
+  return rowDate===shift(calendarDay,-1)?'أمس':dayNames.format(new Date(rowDate+'T12:00:00Z'));
+}
+function renderQuran(rows,side,calendarDay){
   const phase=q=>!q?'empty':q.pages>=q.goal?'done':q.pages?'reading':'waiting';
   const done=rows.filter(row=>phase(row.quran)==='done');
   const total=rows.reduce((sum,row)=>sum+(row.quran?.pages||0)+(row.quran?.regularPages||0),0);
@@ -58,7 +62,7 @@ function renderQuran(rows,side){
     (side?metric(jointly,'أيام أتممناها معًا'):metric(rows.filter(r=>r.quran?.pages||r.quran?.regularPages).length,'أيام قرأت فيها'));
   const lines=rows.map(({date,quran,friend},i)=>{
     const d=new Date(date+'T12:00:00Z');
-    const title=i===0?'اليوم':i===1?'أمس':dayNames.format(d);
+    const title=dayLabel(date,calendarDay,i===0);
     return `<tr class="${i===0?'current-day':''}"><th scope="row"><b>${title}</b><time datetime="${date}">${dateNames.format(d)}</time></th>
       <td>${quran?.kahf?'<span class="kahf-stat">سورة الكهف</span>':''}${quran?num(quran.pages)+' من '+num(quran.goal):'—'}${quran?.regularPages?'<small class="early-pages">ومن الختمة '+num(quran.regularPages)+'</small>':''}</td><td>${mark(phase(quran))}</td>${side?'<td>'+mark(friend?.quran)+'</td>':''}</tr>`;
   }).join('');
@@ -67,10 +71,10 @@ function renderQuran(rows,side){
 export function renderStats(state,history,range,failed,qReport=false){
   const side=state.friend;
   const rows=daysFor(state,history,range,qReport);
-  document.querySelector('.zone').textContent=qReport?'يتجدّد ورد القرآن عند منتصف الليل بتوقيت القاهرة':'يبدأ الصباح مع الفجر والمساء مع العصر بتوقيت الجيزة. تُسجّل قراءة المساء بعد منتصف الليل في يوم بدايته.';
+  document.querySelector('.zone').textContent=qReport?'يتجدّد ورد القرآن مع فجر الجيزة. تُحسب القراءة بعد منتصف الليل ضمن ورد اليوم السابق حتى الفجر.':'يبدأ الصباح مع الفجر والمساء مع العصر بتوقيت الجيزة. تُسجّل قراءة المساء بعد منتصف الليل في يوم بدايته.';
   document.querySelector('[data-act="qStats"]').setAttribute('aria-pressed',String(qReport));
   document.querySelector('[data-act="azStats"]').setAttribute('aria-pressed',String(!qReport));
-  if(qReport)renderQuran(rows,side);
+  if(qReport)renderQuran(rows,side,state.calendarDay);
   else{
   const count=(who,p)=>rows.filter(r=>r[who]?.[p]==='done').length;
   const totalFor=who=>count(who,'morning')+count(who,'evening');
@@ -81,7 +85,7 @@ export function renderStats(state,history,range,failed,qReport=false){
   const cells=person=>modes.map(mode=>`<td>${mark(person?.[mode])}</td>`).join('');
   const trs=rows.map((row,i)=>{
     const d=new Date(row.date+'T12:00:00Z');
-    const title=i===0?(state.azDay===state.day?'اليوم':'الليلة'):row.date===shift(state.day,-1)?'أمس':dayNames.format(d);
+    const title=dayLabel(row.date,state.calendarDay,i===0);
     return `<tr class="${i===0?'current-day':''}"><th scope="row"><b>${title}</b><time datetime="${row.date}">${dateNames.format(d)}</time></th>${cells(row.me)}${side?cells(row.friend):''}</tr>`;
   }).join('');
   document.querySelector('#summary').innerHTML=summary;

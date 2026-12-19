@@ -17,16 +17,20 @@ export function prayers(day){
   return cache.get(day);
 }
 export function schedule(now=new Date()){
-  const time=now.getTime(),day=today(now),{fajr,asr}=prayers(day);
-  const yesterday=shift(day,-1);
-  const azDay=time<fajr?yesterday:day;
-  const pmDay=time<asr?yesterday:day;
+  const time=now.getTime(),calendarDay=today(now),{fajr,asr}=prayers(calendarDay);
+  const yesterday=shift(calendarDay,-1);
+  // Daily Quran, Al-Kahf and morning adhkar all use the most recent Fajr.
+  // The civil date is only used to display the calendar and find prayer times.
+  const day=time<fajr?yesterday:calendarDay;
+  const pmDay=time<asr?yesterday:calendarDay;
   const period=time>=fajr&&time<asr?'morning':'evening';
-  // Calendar day belongs to Quran. Each adhkar counter belongs to the date
-  // of its most recent opening prayer, including after midnight.
-  return {day,azDay,pmDay,period,next:time<fajr?fajr:time<asr?asr:prayers(shift(day,1)).fajr};
+  return {calendarDay,day,pmDay,period,next:time<fajr?fajr:time<asr?asr:prayers(shift(calendarDay,1)).fajr};
 }
-export const counterDay=(s,p)=>p==='evening'?s.pmDay:s.azDay;
+export function followingDay(q){
+  const usual=q?.usual??5;
+  return {pages:0,goal:usual,usual,start:q?(q.start-1+q.pages)%604+1:1,rev:0};
+}
+export const counterDay=(s,p)=>p==='evening'?s.pmDay:s.day;
 export function counterSnapshot(s,p=s.period){
   const am=p==='morning';
   return {period:p,day:counterDay(s,p),morning:am?s.morning:0,evening:am?0:s.evening,
@@ -35,21 +39,21 @@ export function counterSnapshot(s,p=s.period){
 }
 export function rollCounters(state,clock){
   const before=state.period;
-  const changed=state.azDay!==clock.azDay||state.pmDay!==clock.pmDay||before!==clock.period;
+  const changed=state.day!==clock.day||state.pmDay!==clock.pmDay||before!==clock.period;
   if(!changed)return false;
   if(before && state.dirty){
     const saved=counterSnapshot(state,before);
-    if(saved.day>=shift(clock.azDay,-29))state.offline.push(saved);
+    if(saved.day>=shift(clock.day,-29))state.offline.push(saved);
   }
-  if(state.azDay!==clock.azDay){
-    Object.assign(state,{morning:0,amRev:0,tahlil:0,istighfar:0,completed:state.completed&2});
-    if(state.friend)state.friend.morning='waiting';
+  if(state.day!==clock.day){
+    Object.assign(state,{quran:followingDay(state.quran),kahf:null,morning:0,amRev:0,tahlil:0,istighfar:0,completed:state.completed&2});
+    if(state.friend)Object.assign(state.friend,{morning:'waiting',quran:'waiting'});
   }
   if(state.pmDay!==clock.pmDay){
     Object.assign(state,{evening:0,pmRev:0,completed:state.completed&1});
     if(state.friend)state.friend.evening='waiting';
   }
-  Object.assign(state,{azDay:clock.azDay,pmDay:clock.pmDay,period:clock.period,dirty:false});
-  state.offline=state.offline.filter(r=>r.day>=shift(clock.azDay,-29));
+  Object.assign(state,{day:clock.day,pmDay:clock.pmDay,period:clock.period,dirty:false});
+  state.offline=state.offline.filter(r=>r.day>=shift(clock.day,-29));
   return true;
 }

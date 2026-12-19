@@ -1,4 +1,4 @@
-// day already represents the calendar date in Africa/Cairo. Don't recalculate
+// day is the date of the latest Giza Fajr. Don't recalculate
 // earlier Fridays in history when rolling out the new reading schedule.
 export const isKahfDay=day=>day>='2026-12-18'&&new Date(day+'T12:00:00Z').getUTCDay()===5;
 export const firstPage=293;
